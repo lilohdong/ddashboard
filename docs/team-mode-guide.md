@@ -21,7 +21,7 @@ What a team costs is roughly **how often a session wakes up × how big its conte
 
 ## Setting up
 
-1. In the session that will lead, type `/ddashboard:dashboard team <team name>`. Open http://127.0.0.1:7357. This adds a team; a repository can have several (e.g. one per feature or per experiment), each with its own lead, members and groups. A name already in use is refused, and a session can lead one team.
+1. In the session that will lead, type `/ddashboard:dashboard team` (named `team1`, `team2`, ...) or `/ddashboard:dashboard team <team name>`. Open http://127.0.0.1:7357. The output names the team, the member runner and the team's files folder (`<worktree>/.ddashboard/teams/<team>/` by default, kept out of git; `"docs_location": "repo"` on the project in `projects.json` uses `docs/teams/<team>/`, which the lead commits). This adds a team; a repository can have several (e.g. one per feature or per experiment), each with its own lead, members and groups. A name already in use is refused, and a session can lead one team.
 2. Let the lead write a **project brief** first (structure, one line per important file, rules, current state) to a file such as `docs/brief.md`. Members read the brief instead of exploring the repository. When every member prompt starts with the same brief text, the prompt cache is shared across members, so from the second member on the brief costs about a tenth.
 3. The lead starts members for the big pieces:
    ```
@@ -34,11 +34,11 @@ What a team costs is roughly **how often a session wakes up × how big its conte
 
 Members are cheapest when they are short-lived (small context) but then each new one starts from zero. A **group** gives them a memory instead:
 
-1. `team.js <lead id> group create front` makes `docs/teams/<team>/front/` in the lead's worktree with a `brief.md` template. Groups belong to one team, so two teams can each have a `front` group without sharing anything. Fill in the scope, the key files, the rules and the current state. Keep it under about 4000 tokens: it is put into every new member, and the lead is told when it has to be cut.
+1. `team.js <lead id> group create front` makes `<team files>/front/` in the lead's worktree with a `brief.md` template. Groups belong to one team, so two teams can each have a `front` group without sharing anything. Fill in the scope, the key files, the rules and the current state. Keep it under about 4000 tokens: it is put into every new member, and the lead is told when it has to be cut.
 2. `team.js <lead id> spawn --group front --role ui "..."` starts a member that gets the brief and the latest handoff before its task. The hook puts them in at session start, ahead of the task, so every member of the group starts with the same text and can share the prompt cache (this only works for members started in the same worktree and commit).
 3. When a member finishes, it runs `team.js <its id> next-handoff`, which creates the next `handoff-NNN.md` exclusively (two members finishing together never get the same number) and prints its path, and writes there what was done, open items and where things are. It updates `brief.md` if the facts changed, and keeps evidence in `notes/`. The next member continues from there.
 4. Old files are cleaned up as new ones are written: the newest 3 handoffs and 30 days of notes stay (`keep_handoffs`, `notes_days`; `group prune` to run it by hand). Cleanup only touches the own team's folders. Git still has the history.
-5. The lead commits `docs/teams/<team>/` with its other docs. Members never commit these files.
+5. Local team files (the default) are never committed. With `docs_location: "repo"` (and for teams from before 0.4) the lead commits `docs/teams/<team>/` with its other docs. Members never commit these files.
 
 Folders from before teams (`docs/groups/<group>/`) move to `docs/teams/<team>/<group>/` (`git mv` when tracked) the first time the settings are read.
 
@@ -62,7 +62,7 @@ Handoff docs stay the same size however many handoffs there were:
 
 - **Current state only:** open items, members and their tasks, decisions changed since the last handoff, next steps. Write a new doc each time; do not copy or point to older ones. Finished work belongs in the plan, commits and CHANGELOG.
 - **Size cap:** `T handoff` refuses a doc over 6000 tokens (`DDASH_HANDOFF_MAX_TOKENS`; estimated from the text, Korean and other non-ASCII text counted high) and asks you to shorten it.
-- **Fixed rules apart:** `docs/teams/<team>/lead-rules.md` holds what does not change between leads (how to work with the user, Git rules). A template is created with the team; a handoff never creates it (when it is missing, `T handoff` warns and leaves it out of the new lead's prompt). The new lead reads only the latest handoff doc and this file.
+- **Fixed rules apart:** `<team files>/lead-rules.md` holds what does not change between leads (how to work with the user, Git rules). A template is created with the team; a handoff never creates it (when it is missing, `T handoff` warns and leaves it out of the new lead's prompt). The new lead reads only the latest handoff doc and this file.
 
 Steps:
 
