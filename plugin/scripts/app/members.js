@@ -16,7 +16,7 @@ const supervisor = require('../proc/supervisor');
 const orca = require('../runners/orca');
 const terminal = require('../runners/window');
 const headless = require('../runners/headless');
-const { claudeArgs } = require('../runners/claude-cmd');
+const { claudeArgs, resumeArgs } = require('../runners/claude-cmd');
 const { view, isEnded } = require('../domain/session');
 const { DEFAULT_SPAWN, RUNNER_VALUES, own, teamOfLead, teamOfSession, teamMembers } = require('../domain/team');
 const { estimateTokens, HANDOFF_MAX_TOKENS } = require('../domain/lead-context');
@@ -26,6 +26,7 @@ const groups = require('./groups');
 const { pruneGroup, latestHandoff, reserveHandoff, existingLeadRules, leadRulesPath, teamDir, docsLocal } = require('./team-files');
 const { rulesCtx } = require('./rules');
 const runnerAuto = require('./runner-auto');
+const { resumeHeadless } = require('./reply');
 
 const slash = (p) => String(p).replace(/\\/g, '/');
 
@@ -218,16 +219,13 @@ function sendMember(leadSid, target, text) {
   if (m.runner === 'window' && !isEnded(m) && supervisor.gone(m) && endGone([sid]).length) m = sessionsStore.get(sid) || m;
   if (m.runner === 'window' && isEnded(m)) return { ...base, ...resumeWindow(m, text) };
   const running = m.headless && alive(m.pid);
-  if (waitPid(sid) || running || !m.headless) {
-    inbox.deliver(sid, order(leadSid, text));
-    const wake = waitPid(sid) ? 'waiting' : running || m.state === 'working' ? 'turn' : m.runner === 'window' ? 'window' : 'next';
-    return { ...base, action: 'queued', wake };
-  }
-  // Headless member that has finished: resume it with the same options.
-  const opts = m.spawn || {};
-  const pid = headless.run(sid, ['-p', '--resume', sid, ...claudeArgs(opts)], `[Lead instruction]\n${text}`, opts.cwd || m.cwd || process.cwd());
-  lifecycle.apply(sid, 'resume', { fields: { pid } });
-  return { ...base, action: 'resumed', runner: 'headless', pid, log: slash(paths.log(sid)) };
+  // A finished headless member is resumed once with the same options (app/reply.resumeHeadless); busy meanwhile: queued.
+  const r = waitPid(sid) || running || !m.headless ? null : resumeHeadless(sid, `[Lead instruction]\n${text}`, (s) => s.headless && !waitPid(sid) && !(s.pid && alive(s.pid)));
+  if (r?.ok) return { ...base, action: 'resumed', runner: 'headless', pid: r.pid, log: slash(paths.log(sid)) };
+  if (r && r.code !== 'busy') throw new Error(`${r.error}.`);
+  inbox.deliver(sid, order(leadSid, text));
+  const wake = waitPid(sid) ? 'waiting' : running || r || m.state === 'working' ? 'turn' : m.runner === 'window' ? 'window' : 'next';
+  return { ...base, action: 'queued', wake };
 }
 
 // An instruction to a member running in an Orca terminal:
@@ -252,12 +250,12 @@ function sendOrca(leadSid, m, text) {
   const prompt = `[Lead instruction]\n${text}`;
   if (orca.available()) {
     try {
-      const t = orca.launch(sid, ['--resume', sid, ...claudeArgs(opts)], prompt, cwd, `${m.role}${m.group ? ` · ${m.group}` : ''}`);
+      const t = orca.launch(sid, resumeArgs(sid, opts, { print: false }), prompt, cwd, `${m.role}${m.group ? ` · ${m.group}` : ''}`);
       lifecycle.apply(sid, 'resume', { ts: now, fields: { orca: t } });
       return { action: 'resumed', runner: 'orca', handle: t.handle };
     } catch { /* fall back to headless */ }
   }
-  const pid = headless.run(sid, ['-p', '--resume', sid, ...claudeArgs(opts)], prompt, cwd);
+  const pid = headless.run(sid, resumeArgs(sid, opts), prompt, cwd);
   lifecycle.apply(sid, 'resume', { ts: now, fields: { pid, runner: 'headless', headless: true } });
   return { action: 'resumed', runner: 'headless', pid, log: slash(paths.log(sid)), why: 'Orca is not available' };
 }
@@ -272,12 +270,12 @@ function resumeWindow(m, text) {
   let why = terminal.unavailableReason();
   if (!why) {
     try {
-      terminal.launch(sid, ['--resume', sid, ...claudeArgs(opts)], prompt, cwd, `${m.role}${m.group ? ` · ${m.group}` : ''}`);
+      terminal.launch(sid, resumeArgs(sid, opts, { print: false }), prompt, cwd, `${m.role}${m.group ? ` · ${m.group}` : ''}`);
       lifecycle.apply(sid, 'resume', { ts: now });
       return { action: 'resumed', runner: 'window' };
     } catch (err) { why = err.message; }
   }
-  const pid = headless.run(sid, ['-p', '--resume', sid, ...claudeArgs(opts)], prompt, cwd);
+  const pid = headless.run(sid, resumeArgs(sid, opts), prompt, cwd);
   lifecycle.apply(sid, 'resume', { ts: now, fields: { pid, runner: 'headless', headless: true } });
   return { action: 'resumed', runner: 'headless', pid, log: slash(paths.log(sid)), why: `no terminal window (${why})` };
 }

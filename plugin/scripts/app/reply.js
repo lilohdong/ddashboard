@@ -6,6 +6,8 @@
 // it here instead of refusing). A direct reply to a member does not wake its lead.
 // msg: { text, card_id?, card_title? }. Returns { ok: true, id, via: 'inbox' | 'resume', pid? } or
 // { ok: false, status, error, code } (the route turns it into an HTTP error).
+// resumeHeadless(sid, prompt, canResume, deps): the one place a finished headless run is resumed (replies here, lead
+// instructions in members.js), at most once: see below.
 const { safeId } = require('../core/paths');
 const { newId } = require('../core/ids');
 const sessionsStore = require('../store/sessions');
@@ -14,8 +16,8 @@ const replies = require('../store/replies');
 const { alive } = require('../proc/table');
 const { waitPid } = require('../proc/waiter');
 const headless = require('../runners/headless');
-const { claudeArgs } = require('../runners/claude-cmd');
-const { isEnded } = require('../domain/session');
+const { resumeArgs } = require('../runners/claude-cmd');
+const { isEnded, transition } = require('../domain/session');
 const { formatMessages } = require('../domain/messages');
 const lifecycle = require('./lifecycle');
 
@@ -32,7 +34,29 @@ function routeOf(s, live = {}) {
   return s.headless && s.pid && !pidAlive && !waiting ? 'resume' : 'inbox';
 }
 
-// deps (tests): { live, run } — run(sid, args, prompt, cwd) -> pid replaces runners/headless.run.
+// Resume a finished headless run with prompt. Under the sessions lock: canResume(s) is checked again on the current
+// record, claude is started and its pid recorded, so two processes (a dashboard reply, a lead's team send) never
+// both run --resume on one session. Returns { ok: true, pid } or a refusal:
+//   409 busy     canResume no longer holds (resumed or waiting meanwhile): the caller queues to the inbox instead
+//   409 no_cwd   no spawn.cwd and no session cwd (never the server's own directory)
+//   500 spawn_failed  claude did not start (pid 0): the session is left as it was
+// deps.run(sid, args, prompt, cwd) -> pid replaces runners/headless.run (tests).
+function resumeHeadless(sid, prompt, canResume, deps = {}) {
+  const run = deps.run || headless.run;
+  return sessionsStore.update((all) => {
+    const s = Object.hasOwn(all, sid) ? all[sid] : null;
+    if (!s || !canResume(s) || !transition(s, 'resume').ok) return refuse(409, 'the session is running again', 'busy');
+    const opts = s.spawn || {};
+    const cwd = opts.cwd || s.cwd;
+    if (!cwd) return refuse(409, 'no working directory to resume the session in', 'no_cwd');
+    const pid = run(sid, resumeArgs(sid, opts), prompt, cwd);
+    if (!pid) return refuse(500, 'claude could not be started (see the session log)', 'spawn_failed');
+    lifecycle.applyIn(all, sid, 'resume', { fields: { pid } });
+    return { ok: true, pid };
+  });
+}
+
+// deps (tests): { live, run } — see routeOf and resumeHeadless.
 function replyTo(sid, msg = {}, deps = {}) {
   sid = safeId(sid);
   const text = String(msg.text || '').trim();
@@ -50,17 +74,17 @@ function replyTo(sid, msg = {}, deps = {}) {
     text: text.slice(0, TEXT_MAX),
     session_id: sid,
   };
-  if (via === 'inbox') {
-    const m = inbox.deliver(sid, reply);
-    replies.append(m);
-    return { ok: true, id: m.id, via };
+  if (via === 'resume') {
+    const r = resumeHeadless(sid, formatMessages([reply]), (cur) => routeOf(cur, deps.live) === 'resume', deps);
+    if (r.ok) {
+      replies.append(reply);
+      return { ok: true, id: reply.id, via, pid: r.pid };
+    }
+    if (r.code !== 'busy') return r;
   }
-  const opts = s.spawn || {};
-  const run = deps.run || headless.run;
-  const pid = run(sid, ['-p', '--resume', sid, ...claudeArgs(opts)], formatMessages([reply]), opts.cwd || s.cwd || process.cwd());
-  lifecycle.apply(sid, 'resume', { fields: { pid } });
-  replies.append(reply);
-  return { ok: true, id: reply.id, via, pid };
+  const m = inbox.deliver(sid, reply); // live, or resumed by someone else meanwhile
+  replies.append(m);
+  return { ok: true, id: m.id, via: 'inbox' };
 }
 
-module.exports = { replyTo, routeOf };
+module.exports = { replyTo, routeOf, resumeHeadless };

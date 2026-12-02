@@ -18,7 +18,7 @@ const { needsYou, needsRecord, flagsUser } = require('../plugin/scripts/domain/n
 const { transition } = require('../plugin/scripts/domain/session');
 const needs = require('../plugin/scripts/app/needs');
 const hooks = require('../plugin/scripts/app/hooks');
-const { replyTo, routeOf } = require('../plugin/scripts/app/reply');
+const { replyTo, routeOf, resumeHeadless } = require('../plugin/scripts/app/reply');
 const cards = require('../plugin/scripts/app/cards');
 const serverState = require('../plugin/scripts/app/server-state');
 const sessions = require('../plugin/scripts/store/sessions');
@@ -173,6 +173,47 @@ test('replyTo: a finished headless run is resumed with claude -p --resume and th
   assert.equal(sessions.get('H').pid, 4242);
   assert.equal(storeInbox.take('H').length, 0);
   assert.equal(replies.recent(10).at(-1).id, r.id);
+});
+
+test('resumeArgs: -p unless print is false, then the spawn options', () => {
+  const { resumeArgs } = require('../plugin/scripts/runners/claude-cmd');
+  assert.deepEqual(resumeArgs('S', { model: 'm' }), ['-p', '--resume', 'S', '--model', 'm']);
+  assert.deepEqual(resumeArgs('S', {}, { print: false }), ['--resume', 'S']);
+});
+
+test('resumeHeadless: re-checked under the lock (busy -> the reply is queued), spawn failure and missing cwd refused', () => {
+  const H = (more = {}) => session('H', { kind: 'member', lead: 'L', headless: true, pid: 999999, state: 'idle', spawn: { cwd: TMP }, ...more });
+  const dead = { live: { waiting: false, pidAlive: false } };
+  // Another process resumed it between the route check and the lock: canResume fails, nothing is spawned.
+  reset({ H: H() });
+  let ran = 0;
+  const r = resumeHeadless('H', 'p', () => false, { run: () => ++ran });
+  assert.equal(r.code, 'busy');
+  assert.equal(ran, 0);
+  // Two resumes in a row: the second sees the first one's pid (alive) and is busy.
+  const first = resumeHeadless('H', 'p', (s) => routeOf(s, { waiting: false, pidAlive: s.pid === 4242 }) === 'resume', { run: () => 4242 });
+  assert.equal(first.pid, 4242);
+  const second = resumeHeadless('H', 'p', (s) => routeOf(s, { waiting: false, pidAlive: s.pid === 4242 }) === 'resume', { run: () => ++ran });
+  assert.equal(second.code, 'busy');
+  assert.equal(ran, 0);
+  // replyTo with a resume that turns out busy queues the reply instead.
+  // (the wait command starts between replyTo's route check and the lock).
+  reset({ H: H() });
+  let checks = 0;
+  const live = { pidAlive: false, get waiting() { return checks++ > 0; } };
+  const q = replyTo('H', { text: 'queued' }, { live, run: () => { throw new Error('must not run'); } });
+  assert.equal(q.via, 'inbox');
+  assert.equal(storeInbox.take('H')[0].text, 'queued');
+  // Spawn failure (pid 0): an error, the session is left idle with its old pid.
+  reset({ H: H() });
+  const fail = replyTo('H', { text: 'x' }, { ...dead, run: () => 0 });
+  assert.equal(fail.code, 'spawn_failed');
+  assert.equal(sessions.get('H').state, 'idle');
+  assert.equal(sessions.get('H').pid, 999999);
+  assert.equal(storeInbox.take('H').length, 0);
+  // No spawn.cwd and no session cwd: refused, never the server's directory.
+  reset({ H: H({ spawn: {}, cwd: undefined }) });
+  assert.equal(replyTo('H', { text: 'x' }, { ...dead, run: () => 1 }).code, 'no_cwd');
 });
 
 test('hook file: notification.js is wired in hooks.json and a real run for an unknown session prints nothing', () => {

@@ -53,6 +53,9 @@ function claudeArgs(opts) {
   return args;
 }
 
+// Arguments that resume session sid with its spawn options: print (default) adds -p for a headless run.
+const resumeArgs = (sid, opts = {}, { print = true } = {}) => [...(print ? ['-p'] : []), '--resume', sid, ...claudeArgs(opts)];
+
 // The environment for a nested claude: it refuses to start when it thinks it runs inside Claude Code.
 function claudeEnv() {
   const env = { ...process.env };
@@ -76,4 +79,4 @@ function launchSpec(sid, args, prompt, cwd, kind) {
   return { spec: `${base}.json`, name: path.basename(base) };
 }
 
-module.exports = { claudeCommand, interactiveArgs, quoteCmd, claudeArgs, claudeEnv, LAUNCH, launchSpec };
+module.exports = { claudeCommand, interactiveArgs, quoteCmd, claudeArgs, resumeArgs, claudeEnv, LAUNCH, launchSpec };
