@@ -1,7 +1,7 @@
 # Positioning (2026-12-02)
 
 MASTER DECISION (2026-12-02): don't position against Orca or any other ADE. Orca is just one tool the user might pick. The pitch is "one plugin makes Claude Code better, wherever you run it (terminal, IDE, Orca, any ADE)". The comparison below is internal only.
-Tagline (recommended): "One plugin. Every Claude Code session, one inbox." / KO: "플러그인 하나로, 모든 Claude Code 세션을 한 화면에서."
+Tagline (CHOSEN by master 2026-12-02, option A): "One plugin. Every Claude Code session, one inbox." / KO: "플러그인 하나로, 모든 Claude Code 세션을 한 화면에서."
 
 ## Internal comparison notes
 
