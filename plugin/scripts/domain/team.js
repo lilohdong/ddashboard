@@ -15,6 +15,15 @@ const DEFAULT_SPAWN = { permission_mode: 'auto', allowed_tools: ['Bash(git *)', 
 const RUNNER_VALUES = ['auto', 'headless', 'orca', 'window'];
 const runnersOf = (p) => Object.fromEntries(['runner_lead', 'runner_member'].map((k) => [k, RUNNER_VALUES.includes(p?.spawn?.[k]) ? p.spawn[k] : 'auto']));
 
+// Where a new team keeps its files (lead-rules.md, group folders): 'local' (default) =
+// <worktree>/.ddashboard/teams/<team>/, kept out of git by the repo's info/exclude; 'repo' = <worktree>/docs/teams/<team>/,
+// committed by the lead. Saved as the team's docs_dir; a team without docs_dir (before 0.4) keeps docs/teams/<team>/.
+const DOCS_LOCATIONS = ['local', 'repo'];
+const docsLocation = (v) => (DOCS_LOCATIONS.includes(v) ? v : 'local');
+const teamDocsDir = (worktree, name, location) => slash(path.join(worktree, ...(docsLocation(location) === 'repo' ? ['docs'] : ['.ddashboard']), 'teams', name));
+// True when a team's files are local (not tracked by git).
+const docsLocal = (team) => /(^|\/)\.ddashboard\/teams\//.test(slash(team?.docs_dir || ''));
+
 const DEFAULT_TEAM_RULES = { peer_talk: false, qa_direct: false };
 
 const TEAM_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
@@ -87,8 +96,8 @@ function bumpMode(p) {
 }
 
 // Add a team led by the given session (inside a projects + sessions update). Refuses a name in use and a session
-// that already leads a team. No name: team1, team2, ... Other teams are not touched.
-function addTeamIn(projects, sessions, key, name, lead, worktree) {
+// that already leads a team. No name: team1, team2, ... Other teams are not touched. location: see DOCS_LOCATIONS.
+function addTeamIn(projects, sessions, key, name, lead, worktree, location) {
   const p = projects[key];
   if (!p) return { ok: false, error: 'project is not connected' };
   if (!own(sessions, lead)) return { ok: false, error: 'unknown lead session' };
@@ -99,11 +108,12 @@ function addTeamIn(projects, sessions, key, name, lead, worktree) {
   if (taken) return { ok: false, code: 409, error: `team ${taken} exists in this project (names ignore case); pick another name` };
   const led = teamOfLead(p, lead);
   if (led) return { ok: false, code: 409, error: `this session already leads team ${led.name}` };
-  p.teams[team] = { lead, worktree, groups: {}, created: new Date().toISOString() };
+  const docs_dir = teamDocsDir(worktree, team, location);
+  p.teams[team] = { lead, worktree, docs_dir, groups: {}, created: new Date().toISOString() };
   bumpMode(p);
   sessions[lead].kind = 'lead';
   clearLeadContext(sessions[lead]);
-  return { ok: true, team, mode: p.mode, mode_ver: p.mode_ver, lead };
+  return { ok: true, team, mode: p.mode, mode_ver: p.mode_ver, lead, docs_dir, local: docsLocal(p.teams[team]) };
 }
 
 // Remove teams by name (every team when names is empty). Their members are released (kind, lead and group
@@ -188,5 +198,5 @@ function migrateProject(p, sessions, io) {
 module.exports = {
   DEFAULT_SPAWN, RUNNER_VALUES, runnersOf, DEFAULT_TEAM_RULES, TEAM_NAME, GROUP_NAME, GROUP_NAME_ERROR, GROUP_DEFAULTS,
   badGroupName, groupSettings, isEnded, teamsOf, own, sameName, hasTeams, teamOfLead, teamOfSession, teamSlug,
-  nextTeamName, teamMembers, teamRole, routeCard, syncMode, bumpMode, addTeamIn, removeTeamsIn, needsTeams, migrateProject,
+  nextTeamName, teamMembers, DOCS_LOCATIONS, docsLocation, teamDocsDir, docsLocal, teamRole, routeCard, syncMode, bumpMode, addTeamIn, removeTeamsIn, needsTeams, migrateProject,
 };

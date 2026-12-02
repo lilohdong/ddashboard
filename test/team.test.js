@@ -194,7 +194,13 @@ test('rules: solo text unchanged, team texts per role, re-injected once on mode 
   const p = readJson(paths.projects, {})[KEY];
   assert.equal(appRules.rulesFor(sessions.O1, { mode: 'solo' }), appRules.rulesText('O1'));
   assert.match(appRules.rulesFor(sessions.L1, p), /lead of team "Alpha"/);
-  assert.match(appRules.rulesFor(sessions.L1, p), /docs\/teams\/Alpha\/<g>\//);
+  // A team from before 0.4 (no docs_dir) keeps docs/teams/<team>/; no group yet, so no group commands.
+  assert.match(appRules.rulesFor(sessions.L1, p), /Team files: .*docs\/teams\/Alpha\/ \(you commit it\)/);
+  assert.doesNotMatch(appRules.rulesFor(sessions.L1, p), /- Groups|--group/);
+  const withGroup = { ...p, teams: { Alpha: { ...p.teams.Alpha, groups: { front: { dir: 'x' } } } } };
+  assert.match(appRules.rulesFor(sessions.L1, withGroup), /docs\/teams\/Alpha\/<g>\//);
+  const advanced = { ...p, teams: { Alpha: { ...p.teams.Alpha, advanced: true } } };
+  assert.match(appRules.rulesFor(sessions.L1, advanced), /- Groups \(shared memory/);
   assert.match(appRules.rulesFor(sessions.L1, p), /bin\/team\.js" L1/);
   assert.match(appRules.rulesFor(sessions.M1, p), /Role: frontend/);
   assert.match(appRules.rulesFor(sessions.M1, p), /Don't start a wait command/);
@@ -202,7 +208,7 @@ test('rules: solo text unchanged, team texts per role, re-injected once on mode 
   assert.match(appRules.rulesFor(sessions.O1, p), /teams: Alpha\). You are outside every team/);
   assert.equal(appRules.pendingRules('M1'), ''); // rules_ver === mode_ver
   appTeams.setMode(KEY, 'solo');
-  assert.match(appRules.pendingRules('M1'), /mode changed \(now solo\)/);
+  assert.match(appRules.pendingRules('M1'), /team setup changed \(mode: solo\)/);
   assert.equal(appRules.pendingRules('M1'), '');
 });
 
@@ -579,13 +585,13 @@ test('M-1c: team.js handoff refuses a doc over 6000 tokens; names lead-rules.md 
 
 test('M-1c: a new team gets a lead-rules.md template; an existing one is kept', () => {
   teamFixture();
-  const file = path.join(CWD, 'docs', 'teams', 'Beta', 'lead-rules.md');
+  const file = path.join(CWD, '.ddashboard', 'teams', 'Beta', 'lead-rules.md');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, 'mine');
   assert.equal(appTeams.addTeam(KEY, 'Beta', 'O1').ok, true);
   assert.equal(fs.readFileSync(file, 'utf8'), 'mine');
   assert.equal(appTeams.addTeam(KEY, 'Gamma', 'M1').ok, true);
-  assert.match(fs.readFileSync(path.join(CWD, 'docs', 'teams', 'Gamma', 'lead-rules.md'), 'utf8'), /lead rules/);
+  assert.match(fs.readFileSync(path.join(CWD, '.ddashboard', 'teams', 'Gamma', 'lead-rules.md'), 'utf8'), /lead rules/);
 });
 
 // --- Orca (visible members). A fake orca logs its calls; FAKE_ORCA_UP / _WRITABLE / _FAIL steer its replies. ---

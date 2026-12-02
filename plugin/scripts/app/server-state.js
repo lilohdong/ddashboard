@@ -11,6 +11,7 @@ const { leadLimit } = require('../domain/lead-context');
 const { readSettings } = require('./settings');
 const { readProjects } = require('./teams');
 const runnerAuto = require('./runner-auto');
+const { teamDir } = require('./team-files');
 const cards = require('./cards');
 const replies = require('../store/replies');
 const usage = require('./usage');
@@ -37,7 +38,7 @@ function teams(projects, sessions) {
     const list = {};
     for (const [tn, t] of Object.entries(teamsOf(p))) {
       const groups = Object.fromEntries(Object.entries(t.groups || {}).map(([n, g]) => [n, { dir: g.dir, created: g.created }]));
-      list[tn] = { lead: t.lead || null, worktree: t.worktree || null, groups };
+      list[tn] = { lead: t.lead || null, worktree: t.worktree || null, docs_dir: t.worktree || t.docs_dir ? teamDir(t, tn) : null, groups };
     }
     out[name] = { key, mode: Object.keys(list).length ? 'team' : 'solo', mode_ver: Number(p.mode_ver) || 0, teams: list, ...runnersOf(p), runner_auto: runnerAuto.cached(p.cwd || key) };
   }

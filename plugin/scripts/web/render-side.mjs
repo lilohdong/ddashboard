@@ -69,6 +69,9 @@ function teamHeadHtml(r, p, t) {
   return `<div class="thead"><span class="tname">${esc(t('team.label', { name: r.thead }))}</span><button class="sess-act" data-team-remove="${esc(r.thead)}" data-project="${esc(p)}" title="${esc(t('team.removeTitle'))}">${esc(t('team.remove'))}</button></div>`;
 }
 
+// A team's files folder (its group folders live in it); legacy teams use docs/teams/<team>.
+const docsDir = (state, p, team) => teams(state)[p]?.teams?.[team]?.docs_dir || `docs/teams/${team}`;
+
 function groupHeadHtml(state, ui, r, p, t) {
   if (!r.ghead) return `<div class="ghead"><span class="gname unassigned">${esc(t('group.unassigned'))}</span><span>${r.count}</span></div>`;
   const acts = r.live ? `<button class="sess-act" data-group-rename="${esc(r.ghead)}" data-team="${esc(r.team)}" data-project="${esc(p)}" title="${esc(t('group.renameTitle'))}">${esc(t('group.rename'))}</button><button class="sess-act" data-group-del="${esc(r.ghead)}" data-team="${esc(r.team)}" data-project="${esc(p)}" title="${esc(t('group.deleteTitle'))}">${esc(t('group.delete'))}</button>` : '';
@@ -76,7 +79,7 @@ function groupHeadHtml(state, ui, r, p, t) {
   let html = `<div class="ghead" title="${esc(dir)}"><span class="gname">${esc(r.ghead)}</span><span>${r.count}</span>${acts}</div>`;
   const { groupDel } = ui;
   if (groupDel && groupDel.project === p && groupDel.team === r.team && groupDel.name === r.ghead) {
-    html += `<div class="group-del">${esc(t('group.deleteAsk', { name: r.ghead, team: r.team }))}
+    html += `<div class="group-del">${esc(t('group.deleteAsk', { name: r.ghead, team: r.team, dir: docsDir(state, p, r.team) }))}
       <label><input type="checkbox" data-group-purge> ${esc(t('group.purge'))}</label>
       <div class="row"><button class="danger" data-group-del-ok>${esc(t('btn.delete'))}</button><button data-group-del-cancel>${esc(t('btn.cancel'))}</button></div>
     </div>`;
@@ -177,7 +180,7 @@ export function renderSide(state, ui, t) {
         if (r.thead != null) return teamHeadHtml(r, p, t);
         if (r.ghead != null) return groupHeadHtml(state, ui, r, p, t);
         if (r.spawn) return spawnHtml(ui, r.spawn, r.group, r.depth, t);
-        if (r.gtools) return `<button class="nav side-act" data-group-add="${esc(p)}" data-team="${esc(r.gtools)}" title="${esc(t('group.addTitle', { team: r.gtools }))}">${esc(t('group.add'))}</button>`;
+        if (r.gtools) return `<button class="nav side-act" data-group-add="${esc(p)}" data-team="${esc(r.gtools)}" data-dir="${esc(docsDir(state, p, r.gtools))}" title="${esc(t('group.addTitle', { team: r.gtools, dir: docsDir(state, p, r.gtools) }))}">${esc(t('group.add'))}</button>`;
         const s = r.s;
         return `
         <div class="sess-row">

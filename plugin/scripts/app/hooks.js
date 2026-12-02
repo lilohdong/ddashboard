@@ -129,7 +129,9 @@ const onPrompt = collect(async (input, write) => {
       const r = addTeam(key, name || undefined, sid);
       if (r.ok) {
         recordClaudePid(sid);
-        note = `Team "${r.team}" was added to this project; this session is its lead. Other teams are unchanged.\n`;
+        // Name the team, how members start and where the team files are (bare "team" picks team1, team2, ...).
+        note = `Team "${r.team}" was added to this project; this session is its lead. Other teams are unchanged.
+Members start with the ${r.runner_member} runner (change it on the dashboard: select the project, the bar above the cards). Team files: ${r.docs_dir}/ (${r.local ? 'local, not tracked by git' : 'in the repo; you commit them'}).\n`;
       } else note = `No team was added: ${r.error}.\n`;
     } else if (solo) {
       const own = teamOfLead(readProjects()[key], sid);

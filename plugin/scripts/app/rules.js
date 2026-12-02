@@ -5,12 +5,12 @@ const { URL } = require('../core/paths');
 const sessionsStore = require('../store/sessions');
 const { deliver } = require('../store/inbox');
 const rules = require('../domain/rules');
-const { own, teamRole, teamOfLead, teamOfSession } = require('../domain/team');
+const { own, teamRole, teamOfLead, teamOfSession, docsLocal } = require('../domain/team');
 const { ensureWaitBin, ensureTeamBin } = require('./bins');
 const { readSettings } = require('./settings');
 const { readProjects } = require('./teams');
 const { setGroupFields } = require('./groups');
-const { BRIEF_MAX_CHARS, groupContext } = require('./team-files');
+const { BRIEF_MAX_CHARS, groupContext, teamDir } = require('./team-files');
 
 const slash = (p) => p.replace(/\\/g, '/');
 
@@ -27,8 +27,15 @@ const rulesText = (sid) => rules.soloText(sid, rulesCtx());
 // A session's place in its team, as domain/rules.rulesFor needs it.
 function placeOf(s, p) {
   const role = teamRole(s, p);
-  if (role === 'lead') return { role, team: teamOfLead(p, s.session_id).name };
-  if (role === 'member') return { role, group: s.group && own(teamOfSession(s, p)?.team.groups, s.group) };
+  if (role === 'lead') {
+    const { name, team } = teamOfLead(p, s.session_id);
+    const groups = Boolean(team.advanced) || Object.keys(team.groups || {}).length > 0;
+    return { role, team: name, docs: team.worktree || team.docs_dir ? teamDir(team, name) : '', local: docsLocal(team), groups };
+  }
+  if (role === 'member') {
+    const t = teamOfSession(s, p)?.team;
+    return { role, group: s.group && own(t?.groups, s.group), local: docsLocal(t) };
+  }
   if (role === 'outside') return { role, teams: Object.keys(p.teams) };
   return { role };
 }
