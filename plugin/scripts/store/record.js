@@ -1,7 +1,8 @@
 // A JSON map file ({ id: record }) behind a lock: read(), get(id), update(fn), patch(id, fields),
 // patchDiff(id, before, after).
 // update(fn): lock, read the file, let fn change the map, write it only when it changed, unlock. Returns fn's result.
-// It throws (and writes nothing) when the file exists but cannot be read or parsed.
+// It throws (and writes nothing) when the file exists but cannot be read; invalid JSON starts over from {} (a
+// .corrupt copy is kept).
 // Nested updates of the same file in one process share the map of the outermost one (written once, at its end),
 // and reads during an update see that map, so code called from inside an update never works on a stale copy.
 const { withLock } = require('../core/lock');
@@ -27,8 +28,8 @@ function mapStore(file, lockName) {
   function update(fn) {
     if (current) return fn(current);
     return withLock(lockName, () => {
-      // Strict: a read that fails (locked file, invalid JSON) throws instead of handing fn an empty map that would
-      // then be written over the real file.
+      // Strict: a read that fails (locked file) throws instead of handing fn an empty map that would then be
+      // written over the real file. Invalid JSON starts over from {} with a .corrupt copy kept.
       const m = readJsonStrict(file, {}, isMap);
       const before = JSON.stringify(m);
       current = m;

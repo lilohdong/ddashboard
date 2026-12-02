@@ -228,18 +228,34 @@ test('update: a transient read error (EBUSY) is retried; one that lasts throws a
   assert.ok(!fs.existsSync(lockFile('projects')), 'lock released');
 });
 
-test('update: invalid JSON (truncated file, or not a map) is never overwritten; a .corrupt copy is kept', () => {
+test('update: invalid JSON (truncated file, or not a map) starts over from {}; a .corrupt copy is kept and logged', () => {
   for (const text of ['{"p1": {"active": tr', '[1, 2]', '']) {
     reset();
     fs.writeFileSync(paths.projects, text);
-    assert.throws(() => projects.update((m) => { m.p2 = {}; }), (e) => e.code === 'ECORRUPT', JSON.stringify(text));
-    assert.equal(fs.readFileSync(paths.projects, 'utf8'), text);
-    assert.equal(fs.readFileSync(`${paths.projects}.corrupt`, 'utf8'), text);
-    assert.deepEqual(projects.read(), {}, 'plain reads still get an empty map');
+    assert.equal(projects.update((m) => { m.p2 = { active: true }; return 'ok'; }), 'ok', JSON.stringify(text));
+    assert.deepEqual(readJson(paths.projects, null), { p2: { active: true } }, 'healed');
+    assert.equal(fs.readFileSync(`${paths.projects}.corrupt`, 'utf8'), text, 'old content kept');
+    assert.match(appLog(), /projects\.json is not valid JSON; starting it over/);
   }
   reset();
   assert.equal(projects.update((m) => { m.p1 = { active: true }; return 'ok'; }), 'ok', 'a missing file starts empty');
   assert.deepEqual(readJson(paths.projects, {}), { p1: { active: true } });
+  assert.ok(!fs.existsSync(`${paths.projects}.corrupt`));
+});
+
+test('meta.record: a locked meta.json throws and is not rewritten; invalid JSON starts over with a .corrupt copy', () => {
+  reset();
+  const meta = require('../plugin/scripts/store/meta');
+  writeJson(paths.meta, { schema: 3, migrated: [{ to: 3 }], extra: 'kept' });
+  const before = fs.readFileSync(paths.meta, 'utf8');
+  const restore = failReads((f) => f === paths.meta, 'EBUSY');
+  try { assert.throws(() => meta.record(4), (e) => e.code === 'EBUSY'); } finally { restore(); }
+  assert.equal(fs.readFileSync(paths.meta, 'utf8'), before, 'not rewritten');
+  assert.equal(meta.record(4).extra, 'kept');
+  assert.equal(meta.schema(), 4);
+  fs.writeFileSync(paths.meta, '{"schema": 4, "migr');
+  assert.equal(meta.record(5).schema, 5);
+  assert.equal(fs.readFileSync(`${paths.meta}.corrupt`, 'utf8'), '{"schema": 4, "migr');
 });
 
 test('inbox take: a message that cannot be read is put back for the next take, not lost', () => {

@@ -3,14 +3,18 @@
 // 'meta' lock.
 const path = require('path');
 const { paths } = require('../core/paths');
-const { readJson, writeJson } = require('../core/fsx');
+const { readJson, readJsonStrict, writeJson } = require('../core/fsx');
 
 const PLUGIN_JSON = path.join(__dirname, '..', '..', '.claude-plugin', 'plugin.json');
 const pluginVersion = () => String(readJson(PLUGIN_JSON, {})?.version || '');
 
-function read() {
-  const m = readJson(paths.meta, null);
-  const base = m && typeof m === 'object' && !Array.isArray(m) ? m : {};
+const isMap = (m) => m && typeof m === 'object' && !Array.isArray(m);
+
+// strict (record() only): a read error that lasts throws instead of rewriting meta.json from nothing; invalid JSON
+// starts over, with a .corrupt copy kept.
+function read(strict = false) {
+  const m = strict ? readJsonStrict(paths.meta, null, isMap) : readJson(paths.meta, null);
+  const base = isMap(m) ? m : {};
   const schema = Number(base.schema);
   return {
     ...base,
@@ -23,7 +27,7 @@ const schema = () => read().schema;
 
 // Record that the board now has schema `to` (unknown fields of meta.json are kept).
 function record(to, ts = new Date().toISOString()) {
-  const m = read();
+  const m = read(true);
   m.schema = to;
   m.migrated.push({ to, by_version: pluginVersion(), ts });
   writeJson(paths.meta, m);

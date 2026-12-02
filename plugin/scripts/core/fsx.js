@@ -34,10 +34,10 @@ function readJson(file, fallback) {
   } catch { return fallback; }
 }
 
-// Strict read for read-modify-write: fallback only when the file does not exist. A read error that outlasts the
-// retries is thrown; text that is not valid JSON (or fails valid(parsed)) is copied to <file>.corrupt and an
-// ECORRUPT error is thrown, the file itself is left as it is. So a failed read never turns into an empty map that
-// the caller writes back over the real data.
+// Strict read for read-modify-write: fallback when the file does not exist. A read error that outlasts the retries
+// is thrown, so a locked file never turns into an empty map that the caller writes back over the real data. Text
+// that is not valid JSON (or fails valid(parsed)) cannot be recovered anyway: it is copied to <file>.corrupt,
+// logged, and fallback is returned, so the board heals instead of failing every hook from then on.
 function readJsonStrict(file, fallback, valid = () => true) {
   const text = readText(file);
   if (text === null) return fallback;
@@ -45,10 +45,10 @@ function readJsonStrict(file, fallback, valid = () => true) {
   let ok = false;
   try { data = JSON.parse(text); ok = valid(data); } catch { /* not JSON */ }
   if (ok) return data;
-  try { fs.writeFileSync(`${file}.corrupt`, text); } catch { /* best effort */ }
-  const err = new Error(`${file} is not valid JSON; it was left unchanged (copy: ${path.basename(file)}.corrupt)`);
-  err.code = 'ECORRUPT';
-  throw err;
+  let copied = true;
+  try { fs.writeFileSync(`${file}.corrupt`, text); } catch { copied = false; }
+  require('./log').log('fsx', `${file} is not valid JSON; starting it over${copied ? ` (old content: ${path.basename(file)}.corrupt)` : ''}`);
+  return fallback;
 }
 
 // Rename with retries on transient Windows sharing errors. Throws the last error.
