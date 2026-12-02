@@ -4,6 +4,7 @@
 // - autoJoin: an untagged new session joins the project's only team when that team has adopt: "auto"
 // - rebindCleared: after /clear (SessionStart source=clear) the new session id takes over the old record's place
 //   in its team (lead or member), when both run in the same Claude process
+// - atStart / atPrompt / mayRegister: the hooks' gates for DDASH_OFF, claude -p and /clear
 // Joined sessions are interactive (the user's own terminal), so they keep a wait command running (stay).
 const config = require('../core/config');
 const sessionsStore = require('../store/sessions');
@@ -14,15 +15,39 @@ const { clearLeadContext } = require('../domain/lead-context');
 const { own, sameName, teamsOf, hasTeams, teamOfLead, teamOfSession, teamRole } = require('../domain/team');
 const lifecycle = require('./lifecycle');
 const { readProjects, updateProjects } = require('./teams');
+const { projectKey } = require('./projects');
+const { registerSession } = require('./sessions');
+const { injectRules } = require('./rules');
 
 // Opt-out (DDASH_OFF=1) and non-interactive runs: `claude -p` hooks see CLAUDE_CODE_ENTRYPOINT=sdk-cli (the Agent
-// SDKs use sdk-ts / sdk-py), an interactive session sees cli. Spawned members are `claude -p` too, so callers only
-// skip sessions that are not registered or tagged already.
+// SDKs use sdk-ts / sdk-py), an interactive session sees cli. Spawned members are `claude -p` too, so only sessions
+// that are neither registered nor tagged are skipped.
 const optedOut = () => config.get('DDASH_OFF');
 const nonInteractive = () => /^sdk-/i.test(String(process.env.CLAUDE_CODE_ENTRYPOINT || ''));
+// A first prompt may register a session by itself (no tag, no command).
+const mayRegister = () => !optedOut() && !nonInteractive();
+const OFF_TEXT = '[ddashboard] DDASH_OFF=1 is set for this session, so it stays off the dashboard. Start claude without it to connect.';
 
 // The Claude process a hook runs under: CLAUDE_PID from the hook environment (no process table scan), else searched.
 const hookClaudePid = () => Number(process.env.CLAUDE_PID) || findClaudePid(process.ppid);
+
+// SessionStart, after the server and project checks. A registered session (known) goes on as usual (null); an
+// unregistered one after /clear may take its old record's place (returns the text to print); otherwise DDASH_OFF
+// and claude -p print nothing (''), anything else goes on (null).
+function atStart(sid, cwd, source, known) {
+  if (known) return null;
+  if (source === 'clear') {
+    const r = rebindCleared(sid, projectKey(cwd), hookClaudePid());
+    if (r) {
+      registerSession(sid, cwd);
+      return clearedText(r) + injectRules(sid);
+    }
+  }
+  return mayRegister() ? null : '';
+}
+
+// UserPromptSubmit: DDASH_OFF keeps an unregistered, untagged session off (the command says why). null: go on.
+const atPrompt = (me, command, tag) => (me || tag || !optedOut() ? null : command ? OFF_TEXT : '');
 
 // The fields that make a session a member of the team led by lead. joined: its next prompt gets the member rules.
 const memberFields = (role, lead) => ({
@@ -32,7 +57,8 @@ const memberFields = (role, lead) => ({
 
 const cleanRole = (role) => String(role || '').trim().slice(0, 40) || 'member';
 
-// Why session s cannot become a member of team t (led by t.team.lead) in project p, or ''.
+// Why session s cannot become a member of team t (led by t.team.lead) in project p, or ''. steal: a member of
+// another team may move (its own choice: join); adopt never takes another team's member.
 function refusal(s, p, t, { steal = false } = {}) {
   const led = teamOfLead(p, s.session_id);
   if (led) return `that session leads team ${led.name}; a lead cannot join a team`;
@@ -42,40 +68,54 @@ function refusal(s, p, t, { steal = false } = {}) {
   return '';
 }
 
-const joinedReport = (sid, role, team) => ({
-  type: 'report', from: sid, role, status: 'review', title: `${role} (${sid.slice(0, 8)}) joined team ${team}; give it work with T send`,
-});
+const report = (sid, role, title) => ({ type: 'report', from: sid, role, status: 'review', title });
+const joinedReport = (sid, role, team) => report(sid, role, `${role} (${sid.slice(0, 8)}) joined team ${team}; give it work with T send`);
+
+// Inside the sessions lock: check session sid against team t, then make it a member. Returns { error } or
+// { from: the lead of the team it left, or '' }.
+function makeMember(sessions, sid, p, t, role, opts) {
+  const s = own(sessions, sid);
+  if (!s) return { error: 'that session is not registered' };
+  const why = refusal(s, p, t, opts);
+  if (why) return { error: why };
+  const from = teamRole(s, p) === 'member' ? s.lead : '';
+  for (const [k, v] of Object.entries(memberFields(role, t.team.lead))) {
+    if (v === undefined) delete s[k];
+    else s[k] = v;
+  }
+  return { from };
+}
 
 // T adopt: the lead adopts a running session of its project by full id or id prefix (at least 4 characters).
 // Returns { sid, role, team }; throws a one-line Error.
 function adoptSession(leadSid, target, { role } = {}) {
-  const sessions = sessionsStore.read();
-  const lead = own(sessions, leadSid);
-  if (!lead) throw new Error(`unknown session ${leadSid}. Pass your own session ID (it is in your [ddashboard] instructions).`);
-  const p = own(readProjects(), lead.project_key);
-  const t = teamOfLead(p, leadSid);
-  if (!t) throw new Error('you are not the lead of a team in this project.');
   const k = String(target || '').trim().toLowerCase();
   if (k.length < 4) throw new Error('adopt needs a session id (or its first 4+ characters).');
-  const live = Object.values(sessions).filter((s) => s.project_key === lead.project_key && !isEnded(s) && s.session_id !== leadSid);
-  const exact = live.filter((s) => s.session_id.toLowerCase() === k);
-  const list = exact.length ? exact : live.filter((s) => s.session_id.toLowerCase().startsWith(k));
-  if (!list.length) throw new Error(`no running session ${target} in this project (the dashboard lists them).`);
-  if (list.length > 1) throw new Error(`${target} matches ${list.length} sessions; give more of the id.`);
-  const s = list[0];
-  const why = refusal(s, p, t);
-  if (why) throw new Error(why);
+  const projects = readProjects();
   const r = cleanRole(role);
-  sessionsStore.patch(s.session_id, memberFields(r, leadSid));
-  return { sid: s.session_id, role: r, team: t.name };
+  const out = sessionsStore.update((sessions) => {
+    const lead = own(sessions, leadSid);
+    if (!lead) return { error: `unknown session ${leadSid}. Pass your own session ID (it is in your [ddashboard] instructions).` };
+    const p = own(projects, lead.project_key);
+    const t = teamOfLead(p, leadSid);
+    if (!t) return { error: 'you are not the lead of a team in this project.' };
+    const live = Object.values(sessions).filter((s) => s.project_key === lead.project_key && !isEnded(s) && s.session_id !== leadSid);
+    const exact = live.filter((s) => s.session_id.toLowerCase() === k);
+    const list = exact.length ? exact : live.filter((s) => s.session_id.toLowerCase().startsWith(k));
+    if (!list.length) return { error: `no running session ${target} in this project (the dashboard lists them).` };
+    if (list.length > 1) return { error: `${target} matches ${list.length} sessions; give more of the id.` };
+    const sid = list[0].session_id;
+    const m = makeMember(sessions, sid, p, t, r);
+    return m.error ? m : { sid, role: r, team: t.name };
+  });
+  if (out.error) throw new Error(out.error);
+  return out;
 }
 
-// /ddashboard:dashboard join <team> [role], typed in the session. The session must be registered.
-// Returns { ok, team, role, already } or { ok: false, error }.
+// /ddashboard:dashboard join <team> [role], typed in the session. The session must be registered. A member of
+// another team moves and its previous lead is told. Returns { ok, team, role, already } or { ok: false, error }.
 function joinTeam(sid, key, name, role) {
   const p = own(readProjects(), key);
-  const s = sessionsStore.get(sid);
-  if (!s) return { ok: false, error: 'this session is not registered' };
   const names = Object.keys(teamsOf(p));
   const team = name && sameName(teamsOf(p), name);
   if (!team) {
@@ -83,25 +123,37 @@ function joinTeam(sid, key, name, role) {
     return { ok: false, error: `${name ? `no team "${name}" in this project` : 'join needs a team name'} (${list})` };
   }
   const t = { name: team, team: p.teams[team] };
-  if (teamOfLead(p, sid)) return { ok: false, error: `this session leads team ${teamOfLead(p, sid).name}; a lead cannot join a team` };
   const r = cleanRole(role);
-  if (teamRole(s, p) === 'member' && s.lead === t.team.lead) return { ok: true, team, role: s.role || r, already: true };
-  sessionsStore.patch(sid, memberFields(r, t.team.lead));
+  const out = sessionsStore.update((sessions) => {
+    const s = own(sessions, sid);
+    if (s && teamRole(s, p) === 'member' && s.lead === t.team.lead) return { already: true, role: s.role || r };
+    return makeMember(sessions, sid, p, t, r, { steal: true });
+  });
+  if (out.error) return { ok: false, error: out.error.replace(/^that session/, 'this session') };
+  if (out.already) return { ok: true, team, role: out.role, already: true };
   inbox.deliver(t.team.lead, joinedReport(sid, r, team));
+  if (out.from) inbox.deliver(out.from, report(sid, r, `${r} (${sid.slice(0, 8)}) left your team for team ${team} (it typed join)`));
   return { ok: true, team, role: r };
 }
+
+const joinNote = (r) => (!r.ok ? `Not joined: ${r.error}.\n`
+  : r.already ? `This session is already a member of team "${r.team}".\n`
+  : `This session joined team "${r.team}" as ${r.role}; its cards now go to the team's lead.\n`);
 
 // adopt: "auto" on the project's only team: an untagged, registered session that is outside every team joins it.
 // Returns the team name or ''.
 function autoJoin(sid, p) {
   const teams = Object.entries(teamsOf(p));
-  if (teams.length !== 1 || teams[0][1]?.adopt !== 'auto') return '';
-  const [team, t] = teams[0];
-  const s = sessionsStore.get(sid);
-  if (!s || !t.lead || teamRole(s, p) !== 'outside' || s.former_lead) return '';
-  sessionsStore.patch(sid, memberFields('member', t.lead));
-  inbox.deliver(t.lead, joinedReport(sid, 'member', team));
-  return team;
+  if (teams.length !== 1 || teams[0][1]?.adopt !== 'auto' || !teams[0][1].lead) return '';
+  const t = { name: teams[0][0], team: teams[0][1] };
+  const ok = sessionsStore.update((sessions) => {
+    const s = own(sessions, sid);
+    if (!s || teamRole(s, p) !== 'outside' || s.former_lead) return false;
+    return !makeMember(sessions, sid, p, t, 'member').error;
+  });
+  if (!ok) return '';
+  inbox.deliver(t.team.lead, joinedReport(sid, 'member', t.name));
+  return t.name;
 }
 
 // T adopt --auto on|off: the lead's team takes new untagged sessions of the project (only while it is the only team).
@@ -117,6 +169,12 @@ function setAutoAdopt(leadSid, on) {
   });
 }
 
+// An ended old record is taken only this soon after it ended (its SessionEnd runs just before the new SessionStart),
+// and only once (cleared_to).
+const CLEAR_WINDOW_MS = 60000;
+const clearable = (s, now) => !s.replaced_by && !s.cleared_to
+  && (!isEnded(s) || (s.end_reason === 'exit' && now - Date.parse(s.ended) < CLEAR_WINDOW_MS));
+
 // What the new session copies from the old record.
 const KEEP = ['kind', 'role', 'lead', 'stay', 'group', 'name', 'runner', 'orca', 'headless', 'spawn', 'claude_pid', 'cwd', 'branch', 'project', 'project_key'];
 
@@ -130,13 +188,13 @@ function rebindCleared(newSid, key, pid) {
     if (!hasTeams(p)) return null;
     return sessionsStore.update((sessions) => {
       if (own(sessions, newSid)) return null;
+      const now = Date.now();
       const old = Object.values(sessions)
-        .filter((s) => s.project_key === key && s.session_id !== newSid && Number(s.claude_pid) === pid && !s.replaced_by
-          && (!isEnded(s) || s.end_reason === 'exit'))
+        .filter((s) => s.project_key === key && s.session_id !== newSid && Number(s.claude_pid) === pid && clearable(s, now))
         .sort((a, b) => String(b.last_seen).localeCompare(String(a.last_seen)))[0];
       const role = old ? teamRole(old, p) : '';
       if (role !== 'lead' && role !== 'member') return null;
-      const ts = new Date().toISOString();
+      const ts = new Date(now).toISOString();
       const next = { session_id: newSid, cleared_from: old.session_id }; // registerSession sets its state
       for (const k of KEEP) if (old[k] !== undefined) next[k] = old[k];
       sessions[newSid] = next;
@@ -153,11 +211,16 @@ function rebindCleared(newSid, key, pid) {
     });
   });
   if (!r) return null;
-  inbox.move(r.old, newSid);
+  // Stop the old wait command before the messages move, so it cannot take one meanwhile. New messages already go to
+  // newSid (routing reads the records changed above).
   if (r.end.ok) try { lifecycle.runEffects(r.end); } catch { /* best effort */ }
+  inbox.move(r.old, newSid);
   return { old: r.old, role: r.role, team: r.team };
 }
 
 const clearedText = (r) => `[ddashboard] After /clear this session keeps its place: ${r.role === 'lead' ? 'lead' : 'member'} of team "${r.team}" (was ${r.old}); its pending messages moved here.\n`;
 
-module.exports = { optedOut, nonInteractive, hookClaudePid, memberFields, adoptSession, joinTeam, autoJoin, setAutoAdopt, rebindCleared, clearedText };
+module.exports = {
+  optedOut, nonInteractive, mayRegister, atStart, atPrompt, hookClaudePid, memberFields, adoptSession, joinTeam, joinNote,
+  autoJoin, setAutoAdopt, rebindCleared, clearedText, CLEAR_WINDOW_MS,
+};
