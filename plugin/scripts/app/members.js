@@ -25,6 +25,7 @@ const { readProjects, updateProjects } = require('./teams');
 const groups = require('./groups');
 const { pruneGroup, latestHandoff, reserveHandoff, existingLeadRules, leadRulesPath } = require('./team-files');
 const { rulesCtx } = require('./rules');
+const runnerAuto = require('./runner-auto');
 
 const slash = (p) => String(p).replace(/\\/g, '/');
 
@@ -101,15 +102,16 @@ function runnerProblem(r) {
   return '';
 }
 
-// What auto means here now: orca if Orca runs, else headless (window is only ever an explicit runner).
-const resolveAuto = () => (orca.available() ? 'orca' : 'headless');
+// What auto means for a session in folder cwd: orca when Orca runs and knows that worktree, else headless (window is
+// only ever an explicit runner). hint: the dashboard server's cached answer, used as is (no orca call).
+const resolveAuto = (cwd, hint) => (hint === 'orca' || hint === 'headless' ? hint : runnerAuto.resolve(cwd));
 
 // Where a new session runs. forced (a runner flag) must work here or it is refused; the configured runner
-// falls back to headless with a note. auto (forced or configured) never fails: it picks what runs here.
-// Returns { how, note }.
-function pickRunner(forced, configured = 'auto') {
+// falls back to headless with a note. auto (forced or configured) never fails and adds no note: orca when it can
+// open a terminal in cwd's worktree, else headless (see resolveAuto). Returns { how, note }.
+function pickRunner(forced, configured = 'auto', { cwd, auto } = {}) {
   const want = forced || (RUNNERS.includes(configured) ? configured : 'auto');
-  if (want === 'auto') return { how: resolveAuto(), note: '' };
+  if (want === 'auto') return { how: resolveAuto(cwd, auto), note: '' };
   if (forced) {
     const why = runnerProblem(forced);
     if (why) throw new Error(`${why}. Use --headless, or leave out --${forced}.`);
@@ -123,7 +125,8 @@ const runnerLabel = (r) => (r === 'orca' ? 'Orca' : 'The terminal window');
 
 // Start a member of this lead with the project's runner_member (see pickRunner). runner forces one
 // ('auto' | 'headless' | 'orca' | 'window'). A terminal runner that fails to open falls back to headless unless forced. Returns { sid, runner, pid, terminal, log, note }.
-function spawnMember(leadSid, { role, model, stay, task, group, runner } = {}) {
+// auto: the server's cached answer for runner auto (see resolveAuto), if any.
+function spawnMember(leadSid, { role, model, stay, task, group, runner, auto } = {}) {
   role = String(role || '').trim().slice(0, 40);
   task = String(task || '').trim();
   group = group ? String(group).trim() : '';
@@ -136,7 +139,7 @@ function spawnMember(leadSid, { role, model, stay, task, group, runner } = {}) {
     pruneGroup(g);
     try { groups.checkBriefs(lead.project_key); } catch { /* best effort */ }
   }
-  const picked = pickRunner(runner, configuredRunner(project, 'member'));
+  const picked = pickRunner(runner, configuredRunner(project, 'member'), { cwd: lead.cwd, auto });
   let how = picked.how;
   const sid = crypto.randomUUID();
   const flags = { role, model: model ? String(model).trim() : undefined, stay: Boolean(stay) };
@@ -348,7 +351,7 @@ function prepareHandoff(leadSid, docPath, { spawn = false, runner, model, claude
   if (!docPath) throw new Error('handoff needs the path of your handoff doc.');
   const { lead, project } = context(leadSid);
   // A runner implies spawn. Check it before anything is written.
-  const picked = spawn || runner ? pickRunner(runner, configuredRunner(project, 'lead')) : null;
+  const picked = spawn || runner ? pickRunner(runner, configuredRunner(project, 'lead'), { cwd: lead.cwd }) : null;
   const doc = slash(path.resolve(docPath));
   if (!fs.existsSync(doc)) throw new Error(`handoff doc not found: ${doc}`);
   const tokens = estimateTokens(fs.readFileSync(doc, 'utf8'));

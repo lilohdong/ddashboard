@@ -59,7 +59,11 @@ fs.writeFileSync(process.env.FAKE_OUT, JSON.stringify({ argv: process.argv.slice
   process.env.FAKE_OUT = path.join(BOARD, `claude-${Date.now()}-${Math.random()}.json`);
 }
 
-function fakeOrca({ up = true, writable = true } = {}) {
+const runnerAuto = require(path.join(SCRIPTS, 'app', 'runner-auto.js'));
+
+function fakeOrca({ up = true, writable = true, repo = true } = {}) {
+  runnerAuto.clear();
+  process.env.FAKE_ORCA_REPO = repo ? '1' : '0';
   const file = path.join(BOARD, 'fake-orca.js');
   fs.writeFileSync(file, `const fs = require('fs');
 const a = process.argv.slice(2);
@@ -67,7 +71,10 @@ fs.appendFileSync(process.env.FAKE_ORCA_LOG, JSON.stringify(a) + '\\n');
 const out = (o) => console.log(JSON.stringify(o));
 const cmd = a.slice(0, 2).join(' ');
 if (a[0] === 'status') out({ ok: true, result: { runtime: { reachable: process.env.FAKE_ORCA_UP === '1' } } });
-else if (cmd === 'terminal create' && process.env.FAKE_ORCA_FAIL === '1') { out({ ok: false, error: { message: 'no worktree' } }); process.exit(1); }
+else if (cmd === 'worktree show') {
+  if (process.env.FAKE_ORCA_UP === '1' && process.env.FAKE_ORCA_REPO !== '0') out({ ok: true, result: { worktree: { path: a[3].slice(5) } } });
+  else { out({ ok: false, error: { code: 'selector_not_found', message: 'selector_not_found' } }); process.exit(1); }
+} else if (cmd === 'terminal create' && process.env.FAKE_ORCA_FAIL === '1') { out({ ok: false, error: { message: 'no worktree' } }); process.exit(1); }
 else if (cmd === 'terminal create') out({ ok: true, result: { terminal: { handle: 'term_fake', paneKey: 'p' } } });
 else if (cmd === 'terminal show') out({ ok: true, result: { terminal: { handle: a[3], writable: process.env.FAKE_ORCA_WRITABLE === '1' } } });
 else if (cmd === 'terminal send') out({ ok: true, result: { send: { accepted: true } } });
@@ -77,11 +84,12 @@ else { out({ ok: false }); process.exit(1); }
   process.env.DDASH_ORCA = '';
   process.env.DDASH_ORCA_BIN = file;
   process.env.FAKE_ORCA_LOG = path.join(BOARD, 'orca.log');
+  fs.rmSync(process.env.FAKE_ORCA_LOG, { force: true });
   process.env.FAKE_ORCA_UP = up ? '1' : '0';
   process.env.FAKE_ORCA_WRITABLE = writable ? '1' : '0';
 }
 const orcaCalls = () => readJsonl(process.env.FAKE_ORCA_LOG).map((a) => a.slice(0, 2).join(' '));
-const orcaOff = () => { process.env.DDASH_ORCA = '0'; };
+const orcaOff = () => { process.env.DDASH_ORCA = '0'; runnerAuto.clear(); };
 
 function fakeWindow() {
   const file = path.join(BOARD, 'fake-window.js');
@@ -182,33 +190,50 @@ test('runners: a forced runner that cannot run is refused; a configured one fall
 
 test('auto: unset or auto runners resolve at spawn time to orca, else headless (never window); never refused', () => {
   reset();
+  const at = { cwd: CWD };
   assert.equal(members.configuredRunner({}, 'member'), 'auto');
   assert.equal(members.configuredRunner({ spawn: { runner_lead: 'auto' } }, 'lead'), 'auto');
   try {
     orcaOff(); windowOff();
-    assert.deepEqual(members.pickRunner(undefined, 'auto'), { how: 'headless', note: '' });
-    assert.deepEqual(members.pickRunner('auto'), { how: 'headless', note: '' }); // forced auto is never refused
-    assert.deepEqual(members.pickRunner(), { how: 'headless', note: '' }); // no configured runner = auto
+    assert.deepEqual(members.pickRunner(undefined, 'auto', at), { how: 'headless', note: '' });
+    assert.deepEqual(members.pickRunner('auto', 'auto', at), { how: 'headless', note: '' }); // forced auto is never refused
+    assert.deepEqual(members.pickRunner(undefined, undefined, at), { how: 'headless', note: '' }); // no configured runner = auto
     fakeWindow(); // a terminal window could open: auto still does not use it
-    assert.deepEqual(members.pickRunner(undefined, 'auto'), { how: 'headless', note: '' });
+    assert.deepEqual(members.pickRunner(undefined, 'auto', at), { how: 'headless', note: '' });
     assert.equal(members.pickRunner('window').how, 'window'); // window stays an explicit runner
     fakeOrca({ up: false });
-    assert.equal(members.pickRunner(undefined, 'auto').how, 'headless'); // Orca installed but not running
+    assert.equal(members.pickRunner(undefined, 'auto', at).how, 'headless'); // Orca installed but not running
+    fakeOrca({ up: true, repo: false });
+    assert.deepEqual(members.pickRunner(undefined, 'auto', at), { how: 'headless', note: '' }); // repo unknown to Orca: quiet
     fakeOrca({ up: true });
-    assert.equal(members.pickRunner(undefined, 'auto').how, 'orca');
-    assert.equal(members.resolveAuto(), 'orca');
+    assert.equal(members.pickRunner(undefined, 'auto', at).how, 'orca');
+    assert.equal(members.resolveAuto(CWD), 'orca');
+    // The server's cached answer is used as is, with no orca call.
+    fs.rmSync(process.env.FAKE_ORCA_LOG, { force: true });
+    runnerAuto.clear();
+    assert.equal(members.pickRunner(undefined, 'auto', { cwd: CWD, auto: 'headless' }).how, 'headless');
+    assert.equal(members.pickRunner(undefined, 'auto', { cwd: CWD, auto: 'orca' }).how, 'orca');
+    assert.deepEqual(readJsonl(process.env.FAKE_ORCA_LOG), []);
   } finally { orcaOff(); windowOff(); }
 });
 
-test('auto: spawn with no runner set opens Orca when it runs; an Orca terminal that fails to open falls back to headless', async () => {
+test('auto: spawn opens Orca when it knows the repo; an unknown repo goes headless quietly; a failed terminal falls back', async () => {
   reset();
   try {
     fakeOrca();
     const o = members.spawnMember('L1', { role: 'fe', task: 'build' });
-    assert.deepEqual([o.runner, o.terminal], ['orca', 'term_fake']);
+    assert.deepEqual([o.runner, o.terminal, o.note], ['orca', 'term_fake', '']);
     assert.equal(sessions()[o.sid].runner, 'orca');
 
-    process.env.FAKE_ORCA_FAIL = '1';
+    fakeOrca({ repo: false });
+    fakeClaude();
+    const q = members.spawnMember('L1', { role: 'qa', task: 'check' });
+    assert.deepEqual([q.runner, q.note], ['headless', '']);
+    assert.ok(!orcaCalls().includes('terminal create'), 'no terminal tried');
+    await waitFor(process.env.FAKE_OUT);
+
+    fakeOrca();
+    process.env.FAKE_ORCA_FAIL = '1'; // Orca knows the repo but refuses the terminal
     fakeClaude();
     const w = members.spawnMember('L1', { role: 'be', task: 'api', runner: 'auto' });
     assert.equal(w.runner, 'headless');
@@ -219,15 +244,29 @@ test('auto: spawn with no runner set opens Orca when it runs; an Orca terminal t
   } finally { delete process.env.FAKE_ORCA_FAIL; orcaOff(); windowOff(); }
 });
 
-test('auto: the server cache (runner-auto) reports what auto starts here, without blocking', async () => {
-  const runnerAuto = require(path.join(SCRIPTS, 'app', 'runner-auto.js'));
+test('auto: runner-auto asks Orca once per worktree and caches it; the server refresh runs async', async () => {
   try {
     fakeOrca();
-    assert.equal(await new Promise((r) => runnerAuto.refresh(r)), 'orca');
-    assert.equal(runnerAuto.current(), 'orca');
-    orcaOff(); fakeWindow(); // a window could open: auto is still headless
-    assert.equal(await new Promise((r) => runnerAuto.refresh(r)), 'headless');
-    assert.equal(runnerAuto.current(), 'headless');
+    const shows = () => orcaCalls().filter((c) => c === 'worktree show').length;
+    assert.equal(runnerAuto.cached(CWD), null); // nothing known yet; cached() never calls orca
+    assert.equal(shows(), 0);
+    assert.equal(runnerAuto.resolve(CWD), 'orca');
+    assert.equal(runnerAuto.resolve(CWD), 'orca');
+    assert.equal(shows(), 1, 'one orca call, then the cache');
+
+    runnerAuto.clear();
+    process.env.FAKE_ORCA_REPO = '0';
+    let sync = true;
+    const done = new Promise((r) => runnerAuto.refresh([CWD, CWD], () => r(sync)));
+    sync = false;
+    assert.equal(await done, false, 'refresh answers later, never inline');
+    assert.equal(runnerAuto.cached(CWD), 'headless');
+    assert.equal(shows(), 2, 'one call for the same worktree');
+    await new Promise((r) => runnerAuto.refresh([CWD], r)); // fresh: no new call
+    assert.equal(shows(), 2);
+
+    orcaOff();
+    assert.equal(runnerAuto.cached(CWD), 'headless'); // Orca turned off
   } finally { orcaOff(); windowOff(); }
 });
 

@@ -8,8 +8,8 @@
 //   GET  /api/state   sessions, replies, recent active cards, last card per session, archived count,
 //                     token usage (usage_total for connected sessions, usage_today), context_warn, lead sessions' lead_baseline, lead_handoff_at,
 //                     context_window and baseline_big (start over half the window),
-//                     teams (mode and teams per project: lead, worktree, groups, runners), runner_auto (what auto
-//                     starts here: orca|headless, null until the first check). ?reports=1 also returns member
+//                     teams (mode and teams per project: lead, worktree, groups, runners, runner_auto: what auto
+//                     starts there, orca|headless, null until the first check). ?reports=1 also returns member
 //                     reports (via_lead cards).
 //   POST /api/mode    {project, mode: team, lead, team?} -> add a team led by that session (a name in use is refused)
 //                     {project, mode: solo, team?} -> remove that team (no team: every team); solo when none is left
@@ -40,6 +40,7 @@ const orca = require('./runners/orca');
 const config = require('./core/config');
 const lifecycle = require('./app/lifecycle');
 const runnerAuto = require('./app/runner-auto');
+const { readProjects } = require('./app/teams');
 const { createRouter } = require('./http/router');
 const migrate = require('./store/migrate');
 const retention = require('./store/retention');
@@ -74,6 +75,10 @@ function liveness(table = procTable) {
     for (const sid of lifecycle.reapGone(terminalOpen, table)) console.log(`ddashboard: session ${sid} is gone (ended)`);
   } catch (err) { console.log(`ddashboard: liveness check failed: ${err.message}`); }
 }
+// What runner auto starts in each connected project (cached for GET /api/state and spawns; orca runs async).
+function refreshAuto() {
+  try { runnerAuto.refresh(Object.entries(readProjects()).map(([key, p]) => p.cwd || key)); } catch (err) { console.log(`ddashboard: runner check failed: ${err.message}`); }
+}
 let ticking = false;
 function tick() {
   if (ticking) return;
@@ -83,7 +88,7 @@ function tick() {
     if (table.size) procTable = table;
     liveness(table.size ? table : null);
   });
-  runnerAuto.refresh(); // what runner 'auto' means here now, for GET /api/state (runner_auto)
+  refreshAuto();
 }
 
 // bug-005: at start and every minute, stop wait commands whose session is gone (any plugin version) and drop stale
@@ -133,7 +138,7 @@ server.listen(PORT, '127.0.0.1', () => {
   writeJson(paths.serverPid, { pid: process.pid, port: PORT, started: new Date().toISOString() });
   console.log(`ddashboard: http://127.0.0.1:${PORT}  (board: ${BOARD_DIR})`);
   sweep();
-  runnerAuto.refresh();
+  refreshAuto();
   setInterval(sweep, SWEEP_MS).unref();
   setInterval(tick, TICK_MS).unref();
   setTimeout(retain, 5000).unref();

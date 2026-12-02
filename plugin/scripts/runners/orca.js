@@ -32,6 +32,7 @@ function run(args, timeout = 15000) {
 const errText = (r) => r?.error?.message || JSON.stringify(r?.error || r || '').slice(0, 200);
 
 const disabled = () => !config.get('DDASH_ORCA');
+const enabled = () => !disabled();
 
 // True if the Orca app/runtime is reachable on this machine.
 function available() {
@@ -40,10 +41,19 @@ function available() {
   return Boolean(r.ok && r.result?.runtime?.reachable);
 }
 
+// Can Orca open a terminal for dir? True when Orca runs and knows the worktree that contains dir (the same
+// path: selector openTerminal uses). One orca call: worktree show fails when Orca is down or the repo is unknown.
+const usableArgs = (dir) => ['worktree', 'show', '--worktree', `path:${slash(worktreeRoot(dir))}`, '--json'];
+function worktreeUsable(dir, timeout = 5000) {
+  if (disabled()) return false;
+  const r = run(usableArgs(dir), timeout);
+  return Boolean(r.ok && r.result?.worktree);
+}
+
 // Same, without blocking (the dashboard server): cb(true | false).
-function availableAsync(cb) {
+function worktreeUsableAsync(dir, cb) {
   if (disabled()) return void cb(false);
-  runAsync(['status', '--json'], 5000, (r) => cb(Boolean(r.ok && r.result?.runtime?.reachable)));
+  runAsync(usableArgs(dir), 5000, (r) => cb(Boolean(r.ok && r.result?.worktree)));
 }
 
 // Open a visible terminal in the Orca worktree that contains dir and run command in it.
@@ -115,4 +125,4 @@ function launch(sid, args, prompt, cwd, title) {
   return openTerminal({ cwd, title, command: `node "${slash(LAUNCH)}" "${slash(spec)}"` });
 }
 
-module.exports = { launch, run, available, availableAsync, openTerminal, writable, terminalOpen, terminalOpenAsync, closeTerminal, sendText, orcaCommand, worktreeRoot };
+module.exports = { launch, run, enabled, available, worktreeUsable, worktreeUsableAsync, openTerminal, writable, terminalOpen, terminalOpenAsync, closeTerminal, sendText, orcaCommand, worktreeRoot };

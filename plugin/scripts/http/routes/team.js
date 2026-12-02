@@ -6,6 +6,7 @@ const { readJson } = require('../../core/fsx');
 const { deliver } = require('../../store/inbox');
 const { isEnded, teamRole } = require('../../domain/team');
 const { readProjects } = require('../../app/teams');
+const runnerAuto = require('../../app/runner-auto');
 const { RUNNERS } = require('../../app/members');
 const { fail } = require('../router');
 const jobs = require('../jobs');
@@ -38,7 +39,7 @@ module.exports = [
       if (msg.runner !== undefined && msg.runner !== null && msg.runner !== '' && !RUNNERS.includes(msg.runner)) {
         throw fail(400, `runner must be one of ${RUNNERS.join(', ')}`, 'bad_runner');
       }
-      const opts = { role, model: msg.model || undefined, stay: msg.stay === true, task: task.slice(0, 8000), group: msg.group || undefined, runner: RUNNERS.includes(msg.runner) ? msg.runner : undefined };
+      const opts = { role, model: msg.model || undefined, stay: msg.stay === true, task: task.slice(0, 8000), group: msg.group || undefined, runner: RUNNERS.includes(msg.runner) ? msg.runner : undefined, auto: runnerAuto.cached(lead.cwd) || undefined };
       const r = await jobs.run('spawnMember', leadSid, opts).catch(refused);
       const first = task.split(/\r?\n/)[0].slice(0, 200);
       deliver(leadSid, {

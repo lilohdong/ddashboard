@@ -39,7 +39,7 @@ function teams(projects, sessions) {
       const groups = Object.fromEntries(Object.entries(t.groups || {}).map(([n, g]) => [n, { dir: g.dir, created: g.created }]));
       list[tn] = { lead: t.lead || null, worktree: t.worktree || null, groups };
     }
-    out[name] = { key, mode: Object.keys(list).length ? 'team' : 'solo', mode_ver: Number(p.mode_ver) || 0, teams: list, ...runnersOf(p) };
+    out[name] = { key, mode: Object.keys(list).length ? 'team' : 'solo', mode_ver: Number(p.mode_ver) || 0, teams: list, ...runnersOf(p), runner_auto: runnerAuto.cached(p.cwd || key) };
   }
   return out;
 }
@@ -80,7 +80,6 @@ function build({ reports = false } = {}) {
     context_warn: CONTEXT_WARN,
     stale_min: STALE_MIN,
     settings: { lang: readSettings().lang || null },
-    runner_auto: runnerAuto.current(),
   };
 }
 

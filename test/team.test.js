@@ -599,7 +599,10 @@ if (process.env.FAKE_ORCA_SLOW_MS) { const end = Date.now() + Number(process.env
 const out = (o) => console.log(JSON.stringify(o));
 const cmd = a.slice(0, 2).join(' ');
 if (a[0] === 'status') out({ ok: true, result: { runtime: { reachable: process.env.FAKE_ORCA_UP === '1' } } });
-else if (cmd === 'terminal create') {
+else if (cmd === 'worktree show') {
+  if (process.env.FAKE_ORCA_UP === '1' && process.env.FAKE_ORCA_REPO !== '0') out({ ok: true, result: { worktree: { path: a[3].slice(5) } } });
+  else { out({ ok: false, error: { code: 'selector_not_found', message: 'selector_not_found' } }); process.exit(1); }
+} else if (cmd === 'terminal create') {
   if (process.env.FAKE_ORCA_FAIL === '1') { out({ ok: false, error: { message: 'no worktree' } }); process.exit(1); }
   out({ ok: true, result: { terminal: { handle: 'term_fake', paneKey: 'tab:leaf' } } });
 } else if (cmd === 'terminal show') out({ ok: true, result: { terminal: { handle: a[3], writable: process.env.FAKE_ORCA_WRITABLE === '1' } } });
@@ -610,7 +613,9 @@ else { out({ ok: false }); process.exit(1); }
   return file;
 }
 
-function orcaEnv({ up = true, writable = true, fail = false } = {}) {
+function orcaEnv({ up = true, writable = true, fail = false, repo = true } = {}) {
+  runnerAuto.clear();
+  process.env.FAKE_ORCA_REPO = repo ? '1' : '0';
   process.env.DDASH_ORCA = '';
   process.env.DDASH_ORCA_BIN = fakeOrca();
   process.env.FAKE_ORCA_LOG = path.join(BOARD, 'orca.log');
@@ -620,7 +625,8 @@ function orcaEnv({ up = true, writable = true, fail = false } = {}) {
   try { fs.unlinkSync(process.env.FAKE_ORCA_LOG); } catch {}
 }
 const orcaCalls = () => coreFsx.readJsonl(process.env.FAKE_ORCA_LOG);
-const orcaOff = () => { process.env.DDASH_ORCA = '0'; };
+const orcaOff = () => { process.env.DDASH_ORCA = '0'; runnerAuto.clear(); };
+const runnerAuto = require(path.join(ROOT, 'plugin', 'scripts', 'app', 'runner-auto.js'));
 const flagOf = (argv, name) => argv[argv.indexOf(name) + 1];
 
 test('team.js spawn: visible in Orca when it runs, with the same pre-registration', () => {
@@ -762,6 +768,12 @@ test('M-1d: runners default to auto; runners set to headless stay headless even 
   try {
     orcaEnv(); // auto with Orca running: a visible Orca terminal
     assert.match(team.main(['L1', 'spawn', '--role', 'ui', 'look']).out, /in a visible Orca terminal \(term_fake\)/);
+    orcaEnv({ repo: false }); // Orca runs but does not know this repo: headless, no note
+    process.env.FAKE_OUT = path.join(BOARD, 'd0.json');
+    const q = team.main(['L1', 'spawn', '--auto', '--role', 'qa', 'check']).out;
+    assert.match(q, /^Spawned qa: \S+ headless \(pid/);
+    assert.ok(!orcaCalls().some((c) => c[1] === 'create'));
+    await waitFor(process.env.FAKE_OUT);
   } finally { orcaOff(); }
   assert.equal(appTeams.setRunners(KEY, { runner_lead: 'headless', runner_member: 'headless' }).ok, true);
   try {
@@ -871,7 +883,7 @@ test('M-1d: setRunners validates; /api/settings with a project saves runners, /a
     const tp = Object.values(st.teams).find((x) => x.key === KEY);
     assert.equal(tp.runner_member, 'orca');
     assert.equal(tp.runner_lead, 'auto');
-    assert.ok(['orca', 'headless', null].includes(st.runner_auto), String(st.runner_auto));
+    assert.ok(['orca', 'headless', null].includes(tp.runner_auto), String(tp.runner_auto));
   });
   assert.equal(project().spawn.runner_member, 'orca');
 });

@@ -17,8 +17,8 @@ export function modeBarHtml(state, ui, t, { all, label, n }) {
   // Project scope: how its new leads and members start (projects.json spawn.runner_lead / runner_member).
   const tp = ui.scope.kind === 'project' && !searching(ui) ? teams(state)[ui.scope.id] : null;
   if (tp) {
-    // auto shows what it starts here now (state.runner_auto, cached by the server; unknown until its first check).
-    const auto = state.runner_auto;
+    // auto shows what it starts in this project now (runner_auto, cached by the server; unknown until its first check).
+    const auto = tp.runner_auto;
     const optText = (v) => (v === 'auto' && auto ? t('runner.autoTo', { r: t(`runner.${auto}`) }) : t(`runner.${v}`));
     const runnerSel = (k, lbl) => `<label class="runner">${esc(t(lbl))} <select class="mode-sel" data-runner="${k}" data-project="${esc(ui.scope.id)}" title="${esc(t('runner.title'))}">${['auto', 'headless', 'orca', 'window'].map((v) => `<option value="${v}"${(tp[k] || 'auto') === v ? ' selected' : ''}>${esc(optText(v))}</option>`).join('')}</select></label>`;
     mode = runnerSel('runner_lead', 'runner.lead') + runnerSel('runner_member', 'runner.member');
