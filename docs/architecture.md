@@ -56,7 +56,7 @@ Contents: 1 current state · 2 problems · 3 target architecture · 4 state mach
 | `logs/<sid>.log`, `logs/*.json/.prompt.txt/.cmd` | runner logs and launch specs, never pruned | team.js | humans, orca-launch |
 | `server.pid`, `server.log` | | server/control | hooks (`serverPid()` gates everything) |
 
-Repo-side files: `docs/teams/<team>/lead-rules.md`, `docs/teams/<team>/<group>/{brief.md,handoff-NNN.md,notes/}`.
+Worktree-side files, in the team's `docs_dir`: `lead-rules.md`, `<group>/{brief.md,handoff-NNN.md,notes/}`. `docs_dir` defaults to `<worktree>/.ddashboard/teams/<team>/` (`.ddashboard/` added once to `<git-common-dir>/info/exclude`); `docs_location: "repo"` gives `<worktree>/docs/teams/<team>/`; teams without `docs_dir` (before 0.4) keep `docs/teams/<team>/`.
 
 ### 1.3 Processes
 
