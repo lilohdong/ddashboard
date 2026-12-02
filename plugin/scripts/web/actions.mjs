@@ -74,7 +74,7 @@ export function installActions({ t, load, refreshSearch, paint, paintSide, paint
     }
     const addEl = el.closest('[data-group-add]');
     if (addEl) {
-      const name = prompt(t('group.newPrompt', { team: addEl.dataset.team }));
+      const name = prompt(t('group.newPrompt', { team: addEl.dataset.team, dir: addEl.dataset.dir }));
       if (!name) return false;
       await post('/api/groups', { project: addEl.dataset.groupAdd, team: addEl.dataset.team, action: 'create', name: name.trim() });
       return true;

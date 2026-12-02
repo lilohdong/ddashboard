@@ -1,10 +1,12 @@
-// Files a team keeps in its worktree (not on the board): docs/teams/<team>/lead-rules.md and the group folders
-// docs/teams/<team>/<group>/ (brief.md, handoff-NNN.md, notes/). The lead commits them.
+// Files a team keeps in its worktree (not on the board), under its docs_dir: lead-rules.md and the group folders
+// <docs_dir>/<group>/ (brief.md, handoff-NNN.md, notes/). docs_dir is <worktree>/.ddashboard/teams/<team>/ (local,
+// kept out of git by info/exclude) or <worktree>/docs/teams/<team>/ (repo: the lead commits them; also every team
+// from before 0.4, which has no docs_dir).
 const fs = require('fs');
 const path = require('path');
 const { ensureDir } = require('../core/fsx');
 const { gitOrNull: gitIn } = require('../core/git');
-const { groupSettings } = require('../domain/team');
+const { groupSettings, docsLocal } = require('../domain/team');
 const rules = require('../domain/rules');
 
 const slash = (p) => p.replace(/\\/g, '/');
@@ -12,10 +14,32 @@ const slash = (p) => p.replace(/\\/g, '/');
 // Root of the git worktree that holds dir (dir itself outside git), with forward slashes.
 const worktreeRoot = (dir) => slash(gitIn(['rev-parse', '--show-toplevel'], dir) || dir);
 
-// docs/teams/<name>/ in the team's worktree: the parent of its group folders.
-const teamDir = (team, name) => slash(path.join(team.worktree, 'docs', 'teams', name));
+// The team's docs_dir (legacy teams: docs/teams/<name>/ in its worktree): the parent of its group folders.
+const teamDir = (team, name) => slash(team.docs_dir || path.join(team.worktree, 'docs', 'teams', name));
 
-// docs/teams/<name>/lead-rules.md: the lead's fixed rules (how to work with the user, Git rules, ...).
+// The line that keeps local team files out of git.
+const EXCLUDE_LINE = '.ddashboard/';
+
+// Add .ddashboard/ to <git-common-dir>/info/exclude of the worktree once (shared by every worktree of the repo).
+// Returns the exclude file's path, or '' when the folder is not in git or the file cannot be written.
+function excludeLocalDocs(worktree) {
+  const common = gitIn(['rev-parse', '--git-common-dir'], worktree);
+  if (!common) return '';
+  const file = path.join(path.resolve(worktree, common), 'info', 'exclude');
+  let text = '';
+  try { text = fs.readFileSync(file, 'utf8'); } catch { /* missing: created below */ }
+  if (text.split(/\r?\n/).some((l) => ['.ddashboard', '.ddashboard/', '/.ddashboard', '/.ddashboard/'].includes(l.trim()))) return slash(file);
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, `${text && !text.endsWith('\n') ? '\n' : ''}# ddashboard team files (local)\n${EXCLUDE_LINE}\n`);
+  } catch { return ''; }
+  return slash(file);
+}
+
+// Team files are local: keep them out of git (no-op for repo and legacy teams).
+const prepareDocs = (team) => (docsLocal(team) && team.worktree ? excludeLocalDocs(team.worktree) : '');
+
+// <docs_dir>/lead-rules.md: the lead's fixed rules (how to work with the user, Git rules, ...).
 // Every new lead reads it together with the latest handoff doc, so handoff docs carry only the current state.
 const leadRulesPath = (team, name) => slash(path.join(teamDir(team, name), 'lead-rules.md'));
 const leadRulesTemplate = (name) => `# Team ${name}: lead rules
@@ -158,6 +182,6 @@ function groupContext(name, g) {
 }
 
 module.exports = {
-  slash, worktreeRoot, teamDir, leadRulesPath, existingLeadRules, ensureLeadRules, BRIEF_MAX_CHARS, ensureGroupDir,
+  slash, worktreeRoot, teamDir, docsLocal, excludeLocalDocs, prepareDocs, leadRulesPath, existingLeadRules, ensureLeadRules, BRIEF_MAX_CHARS, ensureGroupDir,
   moveDir, handoffs, latestHandoff, reserveHandoff, pruneGroup, groupContext,
 };

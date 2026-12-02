@@ -23,7 +23,7 @@ const { estimateTokens, HANDOFF_MAX_TOKENS } = require('../domain/lead-context')
 const lifecycle = require('./lifecycle');
 const { readProjects, updateProjects } = require('./teams');
 const groups = require('./groups');
-const { pruneGroup, latestHandoff, reserveHandoff, existingLeadRules, leadRulesPath } = require('./team-files');
+const { pruneGroup, latestHandoff, reserveHandoff, existingLeadRules, leadRulesPath, teamDir, docsLocal } = require('./team-files');
 
 const slash = (p) => String(p).replace(/\\/g, '/');
 
@@ -394,21 +394,23 @@ function leadTeam(leadSid) {
   return { lead, sessions, t, groups: t.team.groups || {} };
 }
 
-// The team's groups: { team, rows: [{ name, dir, live, total, latest }] }.
+// The team's groups: { team, docs (the team's files folder), local (not tracked by git), rows: [{ name, dir, live, total, latest }] }.
 function listGroups(leadSid) {
   const { lead, sessions, t, groups: all } = leadTeam(leadSid);
   const rows = Object.keys(all).sort().map((n) => {
     const members = teamMembers(sessions, lead.project_key, t.team).filter((s) => s.group === n);
     return { name: n, dir: all[n].dir, live: members.filter((s) => !isEnded(s)).length, total: members.length, latest: latestHandoff(all[n].dir) };
   });
-  return { team: t.name, rows };
+  return { team: t.name, docs: teamDir(t.team, t.name), local: docsLocal(t.team), rows };
 }
 
-// Prune one group (name) or all of them. Returns the removed paths.
+// Prune one group (name) or all of them. Returns the removed paths (an array with local: the team's files are not tracked).
 function pruneGroups(leadSid, name) {
-  const { groups: all } = leadTeam(leadSid);
+  const { groups: all, t } = leadTeam(leadSid);
   if (name && !own(all, name)) throw new Error(`no group ${name}`);
-  return (name ? [name] : Object.keys(all)).flatMap((n) => pruneGroup(all[n]));
+  const removed = (name ? [name] : Object.keys(all)).flatMap((n) => pruneGroup(all[n]));
+  removed.local = docsLocal(t.team);
+  return removed;
 }
 
 // A member reserves the next handoff file of its own group; a lead names one of its team's groups. Returns its path.

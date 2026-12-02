@@ -18,8 +18,10 @@
 //       prepare a lead handoff; prints the first prompt for the new lead. --spawn starts it with the project's
 //       runner_lead (same rules as members; terminal title 'lead <team>'). A runner flag forces one and implies --spawn. The doc must be under DDASH_HANDOFF_MAX_TOKENS (6000) estimated tokens.
 //   node team.js <lead sid> group create <g> | rename <g> <new> | delete <g> [--purge] | list | prune [<g>]
-//       groups of the lead's team keep shared memory in docs/teams/<team>/<g>/ of the team's worktree
-//       (brief.md, handoff-NNN.md, notes/). Nothing is committed; the lead commits the docs.
+//       groups of the lead's team keep shared memory in <team files>/<g>/ (brief.md, handoff-NNN.md, notes/). The team
+//       files are the team's docs_dir: <worktree>/.ddashboard/teams/<team>/ (local, kept out of git by info/exclude) or,
+//       with docs_location "repo" (and for teams from before 0.4), <worktree>/docs/teams/<team>/, which the lead commits.
+//       Nothing is committed for you.
 //   node team.js <member sid> next-handoff        (a lead: next-handoff <g>)
 //       create the next handoff-NNN.md in the group folder (exclusively: never a number in use) and print its path
 // Each command works on the caller's own team only; other teams in the repo are never touched.
@@ -139,13 +141,13 @@ function cmdGroup(leadSid, argv) {
   const { flags, words } = parseArgs(argv, ['purge']);
   const [action, name, next] = words;
   if (action === 'list' || !action) {
-    const { team, rows } = members.listGroups(leadSid);
-    if (!rows.length) return `No groups in team ${team}. Create one with: group create <name>`;
+    const { team, rows, docs, local } = members.listGroups(leadSid);
+    if (!rows.length) return `No groups in team ${team}. Create one with: group create <name> (its folder: ${docs}/<name>/, ${local ? 'local, not tracked by git' : 'in the repo'}).`;
     return rows.map((g) => `${g.name}  ${g.dir}  members ${g.live}/${g.total}${g.latest ? `  latest ${path.basename(g.latest)}` : ''}`).join('\n');
   }
   if (action === 'prune') {
     const removed = members.pruneGroups(leadSid, name);
-    return removed.length ? `Removed ${removed.length} file(s):\n${removed.join('\n')}\nCommit the docs when ready.` : 'Nothing to prune.';
+    return removed.length ? `Removed ${removed.length} file(s):\n${removed.join('\n')}${removed.local ? '' : '\nCommit the docs when ready.'}` : 'Nothing to prune.';
   }
   if (!name) throw new Error(`group ${action} needs a group name.`);
   if (action === 'create') {

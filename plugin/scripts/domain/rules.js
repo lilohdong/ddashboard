@@ -6,7 +6,8 @@ const config = require('../core/config');
 
 // Version of the instruction text itself. Bump it when soloText/leadText/memberText/outsideText change, so
 // running sessions get the new text once (test/rules.test.js fails until you do). 1: card "key". 2: lead command flags.
-const RULES_TEXT_VER = 2;
+// 3: team files path as a parameter (local or repo), Groups line only once used, shorter Handoff line.
+const RULES_TEXT_VER = 3;
 
 const LANG_NAMES = { en: 'English', ko: 'Korean', 'zh-CN': 'Simplified Chinese' };
 // "written in ..." for cards: the chosen language, or the user's language when none is set.
@@ -32,23 +33,31 @@ function soloText(sid, c) {
 `;
 }
 
-function leadText(sid, name, c) {
-  const t = `node "${c.teamBin}" ${sid}`;
-  return `${soloText(sid, c)}- Team mode: you are the lead of team "${name || 'lead'}" (other teams in this repo have their own leads and members). The user talks only to you. Member cards reach you as [Team report] through the same wait command; post to the dashboard only what the user must know, decide or review. Do small tasks yourself, spawn members for big ones.
-- Team commands (T = ${t}): T spawn --role <role> [--group <g>] [--model <m>] [--stay] [--headless|--orca|--window] "<task>" | T send <sid|role> "<text>" | T list | T end <sid|role> | T show <card-id> | T handoff <doc-path> [--spawn] [--headless|--orca|--window] [--model <m>]
-- Handoff: when told, write a new doc with only the current state (under ${handoffMax()} tokens; never copy older handoff docs). Fixed rules for every lead of this team go in docs/teams/${name || 'lead'}/lead-rules.md.
-- Groups (shared memory in docs/teams/${name || 'lead'}/<g>/ of your worktree: brief.md, handoff-NNN.md, notes/; you commit it): T group create <g> | rename <g> <new> | delete <g> [--purge] | list | prune [<g>]
-`;
+// t = { docs: the team's files folder, local: not tracked by git, groups: show the group commands (the team has a
+// group, or team.advanced) }. Without t: the legacy docs/teams/<name>/ folder, groups shown.
+function leadText(sid, name, c, t = {}) {
+  const team = name || 'lead';
+  const docs = t.docs || `docs/teams/${team}`;
+  const groups = t.groups !== false;
+  const T = `node "${c.teamBin}" ${sid}`;
+  const keep = t.local ? 'local, not tracked by git' : 'you commit it';
+  return `${soloText(sid, c)}- Team mode: you are the lead of team "${team}" (other teams in this repo have their own leads and members). The user talks only to you. Member cards reach you as [Team report] through the same wait command; post to the dashboard only what the user must know, decide or review. Do small tasks yourself, spawn members for big ones.
+- Team commands (T = ${T}): T spawn --role <role>${groups ? ' [--group <g>]' : ''} [--model <m>] [--stay] [--headless|--orca|--window] "<task>" | T send <sid|role> "<text>" | T list | T end <sid|role> | T show <card-id> | T handoff <doc-path> [--spawn] [--headless|--orca|--window] [--model <m>]
+- Team files: ${docs}/ (${keep}); fixed rules for every lead of the team: lead-rules.md there.
+- Handoff: when told, write a new current-state doc (under ${handoffMax()} tokens), then T handoff <doc>.
+${groups ? `- Groups (shared memory in ${docs}/<g>/: brief.md, handoff-NNN.md, notes/): T group create <g> | rename <g> <new> | delete <g> [--purge] | list | prune [<g>]
+` : ''}`;
 }
 
-// s: the member's session (role, group, stay); g: its group ({ dir }) or null.
-function memberText(sid, s, g, c) {
+// s: the member's session (role, group, stay); g: its group ({ dir }) or null; local: the team's files are not
+// tracked by git.
+function memberText(sid, s, g, c, local = false) {
   const wait = `node "${c.waitBin}" ${sid}`;
   const tail = s.stay
     ? `- To receive instructions, run this in the background now: ${wait}
   ${RESTART}`
     : `- Don't start a wait command. Finish the task and stop; your lead resumes you if more is needed.`;
-  const group = g ? `- Group "${s.group}" folder: ${g.dir}. When you finish (or near your context limit), run node "${c.teamBin}" ${sid} next-handoff: it creates the next handoff-NNN.md there and prints its path. Write into that file: what was done, open items, where things are. Update brief.md if its facts changed. Don't commit; the lead does.
+  const group = g ? `- Group "${s.group}" folder: ${g.dir}. When you finish (or near your context limit), run node "${c.teamBin}" ${sid} next-handoff: it creates the next handoff-NNN.md there and prints its path. Write into that file: what was done, open items, where things are. Update brief.md if its facts changed. ${local ? 'These files are local (not tracked by git); never commit them.' : "Don't commit; the lead does."}
 ` : '';
   const notes = g ? `${g.dir}/notes/` : 'a file';
   return `[ddashboard] You are a team member. Role: ${s.role || 'member'}${s.group ? `, group: ${s.group}` : ''}. Session ID: ${sid}. Your lead assigns the work; messages from the lead arrive as [Lead instruction].
@@ -64,10 +73,11 @@ ${group}${tail}
 const outsideText = (sid, teams, c) => `${soloText(sid, c)}- This project is in team mode (teams: ${[...teams].sort().join(', ')}). You are outside every team, so your cards still go straight to the dashboard.\n`;
 
 // Instructions for a session's place in its project. place = { role: solo|lead|member|outside, team (lead's team
-// name), teams (all team names, for outside), group (member's group record or null) }.
+// name), docs / local / groups (lead: see leadText), teams (all team names, for outside), group (member's group
+// record or null), local (member: team files not tracked) }.
 function rulesFor(sid, s, place, c) {
-  if (place.role === 'lead') return leadText(sid, place.team, c);
-  if (place.role === 'member') return memberText(sid, s, place.group || null, c);
+  if (place.role === 'lead') return leadText(sid, place.team, c, { docs: place.docs, local: place.local, groups: place.groups });
+  if (place.role === 'member') return memberText(sid, s, place.group || null, c, Boolean(place.local));
   if (place.role === 'outside') return outsideText(sid, place.teams || [], c);
   return soloText(sid, c);
 }
@@ -88,7 +98,7 @@ function needsUpdate(s, v) {
 
 // The notice that carries updated instructions (why = needsUpdate's answer; mode = the project's mode).
 function updateText(why, { mode, lang }, rules) {
-  const head = why === 'mode' ? `The project's dashboard mode changed (now ${mode || 'solo'})`
+  const head = why === 'mode' ? `The project's team setup changed (mode: ${mode || 'solo'})`
     : why === 'lang' ? `The card language changed (now ${cardLanguage(lang)})`
     : 'The dashboard instructions were updated';
   return `[ddashboard] ${head}. Updated instructions:\n${rules}`;

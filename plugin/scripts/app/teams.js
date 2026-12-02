@@ -7,7 +7,8 @@ const { deliver } = require('../store/inbox');
 const migrate = require('../store/migrate');
 const team = require('../domain/team');
 const { RUNNER_VALUES, runnersOf, own, addTeamIn, removeTeamsIn } = team;
-const { worktreeRoot, teamDir, ensureLeadRules, ensureGroupDir, moveDir } = require('./team-files');
+const { worktreeRoot, teamDir, ensureLeadRules, ensureGroupDir, moveDir, prepareDocs } = require('./team-files');
+const { readSettings } = require('./settings');
 
 // The file and git work of domain/team.js migrateProject (projects without teams; store/migrate.js runs it on read).
 const migrateIo = {
@@ -46,14 +47,25 @@ function setRunners(key, values = {}) {
   });
 }
 
-// Add a team led by the given session (see domain/team addTeamIn); creates its lead-rules.md.
+// Where a new team of the project keeps its files: the project's docs_location, else the dashboard setting, else local.
+const docsLocationOf = (p) => team.docsLocation(p?.docs_location || readSettings().docs_location);
+
+// Add a team led by the given session (see domain/team addTeamIn); creates its lead-rules.md (local files: after
+// adding .ddashboard/ to the repo's info/exclude).
 function addTeam(key, name, lead) {
   readProjects(); // migrate first
   // git outside the locks: the worktree of the lead's folder.
   const before = own(sessionsStore.read(), lead);
-  const worktree = worktreeRoot(before?.cwd || projectsStore.get(key)?.cwd || process.cwd());
-  const r = projectsStore.update((projects) => sessionsStore.update((sessions) => addTeamIn(projects, sessions, key, name, lead, worktree)));
-  if (r.ok) ensureLeadRules({ worktree }, r.team);
+  const p = projectsStore.get(key);
+  const worktree = worktreeRoot(before?.cwd || p?.cwd || process.cwd());
+  const location = docsLocationOf(p);
+  const r = projectsStore.update((projects) => sessionsStore.update((sessions) => addTeamIn(projects, sessions, key, name, lead, worktree, location)));
+  if (r.ok) {
+    const t = { worktree, docs_dir: r.docs_dir };
+    prepareDocs(t);
+    ensureLeadRules(t, r.team);
+    r.runner_member = runnersOf(projectsStore.get(key)).runner_member;
+  }
   return r;
 }
 
@@ -70,4 +82,4 @@ function setMode(key, mode, { lead, leadName, team } = {}) {
   return removeTeams(key, team ? [team] : []);
 }
 
-module.exports = { migrateProject, readProjects, updateProjects, setRunners, addTeam, removeTeams, setMode };
+module.exports = { docsLocationOf, migrateProject, readProjects, updateProjects, setRunners, addTeam, removeTeams, setMode };

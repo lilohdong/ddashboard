@@ -160,7 +160,8 @@ test('performHandoff: reassigns lead and members, moves inbox, stops the old lea
 
 // --- groups ---
 
-const groupDir = (name, t = 'Alpha') => path.join(CWD, 'docs', 'teams', t, name);
+// A group folder: in the team's docs_dir (teams added since 0.4), else the legacy docs/teams/<team>/.
+const groupDir = (name, t = 'Alpha') => path.join(project()?.teams?.[t]?.docs_dir || path.join(CWD, 'docs', 'teams', t), name);
 
 test('parseTag: group attribute', () => {
   assert.equal(domTags.parseTag('[ddash role=fe lead=L1 group=front] x').group, 'front');
@@ -388,6 +389,91 @@ test('M-1b: two teams run side by side; members report only to their own lead', 
   assert.deepEqual(Object.keys(project().teams).sort(), ['Alpha', 'Beta', 'Gamma']);
   assert.equal(teamConf('Alpha').lead, 'L1');
   assert.equal(readJson(paths.sessions, {}).M1.lead, 'L1');
+});
+
+test('0.4 team files: a new team keeps them in <worktree>/.ddashboard/teams/<team>/, excluded from git once', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'ddash-repo-'));
+  const git = (...a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8' });
+  try {
+    git('init', '-q');
+    teamFixture();
+    const s = readJson(paths.sessions, {});
+    s.O1.cwd = repo;
+    writeJson(paths.sessions, s);
+    const r = appTeams.addTeam(KEY, 'Beta', 'O1');
+    assert.equal(r.ok, true);
+    assert.equal(r.docs_dir.toLowerCase(), slash(path.join(git('rev-parse', '--show-toplevel').stdout.trim(), '.ddashboard', 'teams', 'Beta')).toLowerCase());
+    assert.equal(r.local, true);
+    assert.equal(teamConf('Beta').docs_dir, r.docs_dir);
+    assert.ok(fs.existsSync(path.join(r.docs_dir, 'lead-rules.md')));
+    const exclude = path.join(repo, '.git', 'info', 'exclude');
+    const lines = () => fs.readFileSync(exclude, 'utf8').split(/\r?\n/).filter((l) => l.trim() === '.ddashboard/');
+    assert.equal(lines().length, 1);
+    // Untracked and ignored: git status stays clean.
+    assert.equal(git('status', '--porcelain').stdout.trim(), '');
+    // Once only: a second team and a group do not add the line again.
+    s.L1.cwd = repo;
+    writeJson(paths.sessions, { ...readJson(paths.sessions, {}), M1: { ...s.M1, cwd: repo } });
+    assert.equal(appTeams.addTeam(KEY, 'Gamma', 'M1').ok, true);
+    assert.equal(team.main(['O1', 'group', 'create', 'front']).code, 0);
+    assert.equal(lines().length, 1);
+    assert.ok(fs.existsSync(path.join(r.docs_dir, 'front', 'brief.md')));
+    assert.equal(git('status', '--porcelain').stdout.trim(), '');
+    // The lead and the group list name the local folder.
+    const rules = appRules.rulesFor(readJson(paths.sessions, {}).O1, project());
+    assert.match(rules, /Team files: .*\.ddashboard\/teams\/Beta\/ \(local, not tracked by git\)/);
+    assert.doesNotMatch(rules, /docs\/teams/);
+    assert.doesNotMatch(team.main(['O1', 'group', 'prune']).out, /Commit/);
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+
+test('0.4 team files: docs_location "repo" keeps docs/teams/<team>/; excludeLocalDocs keeps an existing line', () => {
+  teamFixture();
+  const all = readJson(paths.projects, {});
+  all[KEY].docs_location = 'repo';
+  writeJson(paths.projects, all);
+  const r = appTeams.addTeam(KEY, 'Beta', 'O1');
+  assert.equal(r.docs_dir, slash(path.join(CWD, 'docs', 'teams', 'Beta')));
+  assert.equal(r.local, false);
+  assert.match(appRules.rulesFor(readJson(paths.sessions, {}).O1, project()), /Team files: .*docs\/teams\/Beta\/ \(you commit it\)/);
+  assert.equal(domTeam.teamDocsDir('/w', 't', 'nonsense'), '/w/.ddashboard/teams/t');
+  // Not a git repo: nothing to exclude.
+  assert.equal(appTeamFiles.excludeLocalDocs(CWD), '');
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'ddash-repo-'));
+  try {
+    spawnSync('git', ['init', '-q'], { cwd: repo });
+    const exclude = path.join(repo, '.git', 'info', 'exclude');
+    fs.writeFileSync(exclude, '# mine\n/.ddashboard');
+    assert.ok(appTeamFiles.excludeLocalDocs(repo));
+    assert.equal(fs.readFileSync(exclude, 'utf8'), '# mine\n/.ddashboard');
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+
+test('0.4 first group bumps mode_ver once, so the lead gets the group commands', () => {
+  teamFixture();
+  const sessions = () => readJson(paths.sessions, {});
+  appRules.injectRules('L1');
+  assert.doesNotMatch(appRules.rulesFor(sessions().L1, project()), /- Groups/);
+  const v = project().mode_ver;
+  assert.equal(team.main(['L1', 'group', 'create', 'front']).code, 0);
+  assert.equal(project().mode_ver, v + 1);
+  const update = appRules.pendingRules('L1');
+  assert.match(update, /- Groups \(shared memory in .*docs\/teams\/Alpha\/<g>\//);
+  assert.equal(appRules.pendingRules('L1'), '');
+  assert.equal(team.main(['L1', 'group', 'create', 'back']).code, 0);
+  assert.equal(project().mode_ver, v + 1);
+});
+
+test('0.4 "/ddashboard:dashboard team": bare team is team1; the output names the team, the runner and the files', () => {
+  teamFixture();
+  const all = readJson(paths.projects, {});
+  delete all[KEY].teams.Alpha;
+  writeJson(paths.projects, all);
+  const out = runHook('prompt-submit.js', { session_id: 'O1', cwd: CWD, prompt: '/ddashboard:dashboard team' });
+  assert.match(out, /Team "team1" was added to this project/);
+  assert.match(out, /Members start with the headless runner \(change it on the dashboard/);
+  assert.match(out, /Team files: .*\.ddashboard\/teams\/team1\/ \(local, not tracked by git\)/);
+  assert.ok(project().teams.team1);
 });
 
 test('M-1b: two teams can use the same group name; upkeep stays inside each team', () => {
@@ -632,7 +718,7 @@ test('M-1b review: migration bumps mode_ver, so running sessions get the new ins
     [KEY]: { since: 'x', cwd: CWD, name: 'proj', mode: 'team', mode_ver: 3, lead: 'L1', lead_name: 'Alpha', groups: { front: { dir: slash(path.join(CWD, 'docs', 'groups', 'front')) } } },
   });
   const update = appRules.pendingRules('M1');
-  assert.match(update, /mode changed \(now team\)/);
+  assert.match(update, /team setup changed \(mode: team\)/);
   assert.match(update, /docs\/teams\/Alpha\/front/);
   assert.match(update, /next-handoff/);
   assert.equal(appRules.pendingRules('M1'), '');

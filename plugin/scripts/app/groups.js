@@ -10,7 +10,7 @@ const sessionsStore = require('../store/sessions');
 const projectsStore = require('../store/projects');
 const { deliver } = require('../store/inbox');
 const { GROUP_NAME_ERROR, GROUP_DEFAULTS, badGroupName, teamsOf, own, sameName, hasTeams, teamMembers } = require('../domain/team');
-const { slash, worktreeRoot, teamDir, ensureGroupDir, moveDir } = require('./team-files');
+const { slash, worktreeRoot, teamDir, ensureGroupDir, moveDir, prepareDocs } = require('./team-files');
 const { readProjects } = require('./teams');
 
 // The team's entry in a copy of projects (for checks and folder work outside the lock): { p, team } or { error }.
@@ -46,13 +46,18 @@ function createGroup(key, teamName, name) {
   const taken = sameName(team.groups, name);
   if (taken) return { ok: false, error: `group ${taken} exists in team ${teamName} (names ignore case)` };
   const dir = slash(path.join(teamDir(team, teamName), name));
+  prepareDocs(team);
   ensureGroupDir(dir, name);
   return projectsStore.update((projects) => {
     const t = teamIn(projects, key, teamName, team.worktree);
     if (!t) return TEAM_GONE(teamName);
     const again = sameName(t.groups, name);
     if (again) return { ok: false, error: `group ${again} exists in team ${teamName} (names ignore case)` };
+    // The lead's instructions show the group commands only once the team has a group: the first one bumps
+    // mode_ver so the lead gets them once.
+    const first = !Object.keys(t.groups).length && !t.advanced;
     t.groups[name] = { dir, created: new Date().toISOString(), ...GROUP_DEFAULTS };
+    if (first) projects[key].mode_ver = (Number(projects[key].mode_ver) || 0) + 1;
     return { ok: true, dir };
   });
 }
