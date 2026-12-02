@@ -396,7 +396,7 @@ Approved folding rule, precisely:
 `sessions.json[sid]`:
 `session_id, name, cwd, branch, project, project_key, kind (lead|member|—), role, lead, group, stay, former_lead,
 state (pending|working|idle|ended), end_reason (exit|gone|stopped|marked|handoff), started, last_seen, ended,
-replaced_by, handoff_from, handoff_doc, runner (headless|orca|window), headless, spawn{…}, log, usage{…},
+replaced_by, handoff_from, handoff_doc, runner (headless|orca|window; auto is resolved at spawn), headless, spawn{…}, log, usage{…},
 last_context, usage_mark, last_card*, rules_ver, lang_ver, text_ver, start_rules, lead_* context fields,
 claude_pid (kept for old readers), **proc: {claude: identity, run: identity, window_shell: identity, orca: {handle}}**,
 **v** (record schema)`. `pending: true` is replaced by `state: 'pending'` with the flag still written for old

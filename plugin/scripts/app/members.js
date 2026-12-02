@@ -73,13 +73,14 @@ function spawnOptions(project, flags) {
 
 const tagValue = (v) => (/^[^\s\]"]+$/.test(v) ? v : `"${String(v).replace(/["\]]/g, '')}"`);
 
-// Runners: headless (claude -p in the background), orca (Orca terminal), window (new OS terminal window).
+// Runners: headless (claude -p in the background), orca (Orca terminal), window (new OS terminal window), and auto
+// (the first of orca, window, headless that can run here, resolved at spawn time).
 const RUNNERS = RUNNER_VALUES;
 
-// The project's runner for new leads ('lead') or members ('member'): projects.json spawn.runner_<kind>, default headless.
+// The project's runner for new leads ('lead') or members ('member'): projects.json spawn.runner_<kind>, default auto.
 function configuredRunner(project, kind) {
   const r = project?.spawn?.[`runner_${kind}`];
-  return RUNNERS.includes(r) ? r : 'headless';
+  return RUNNERS.includes(r) ? r : 'auto';
 }
 
 // Why a runner cannot run here ('' when it can).
@@ -89,15 +90,20 @@ function runnerProblem(r) {
   return '';
 }
 
+// What auto means here now: orca if Orca runs, else window if a terminal window can open, else headless.
+const resolveAuto = () => (orca.available() ? 'orca' : terminal.available() ? 'window' : 'headless');
+
 // Where a new session runs. forced (a runner flag) must work here or it is refused; the configured runner
-// falls back to headless with a note. Returns { how, note }.
-function pickRunner(forced, configured = 'headless') {
+// falls back to headless with a note. auto (forced or configured) never fails: it picks what runs here.
+// Returns { how, note }.
+function pickRunner(forced, configured = 'auto') {
+  const want = forced || (RUNNERS.includes(configured) ? configured : 'auto');
+  if (want === 'auto') return { how: resolveAuto(), note: '' };
   if (forced) {
     const why = runnerProblem(forced);
     if (why) throw new Error(`${why}. Use --headless, or leave out --${forced}.`);
     return { how: forced, note: '' };
   }
-  const want = RUNNERS.includes(configured) ? configured : 'headless';
   const why = runnerProblem(want);
   return why ? { how: 'headless', note: `The configured runner ${want} is not available (${why}); started headless instead.` } : { how: want, note: '' };
 }
@@ -105,7 +111,7 @@ function pickRunner(forced, configured = 'headless') {
 const runnerLabel = (r) => (r === 'orca' ? 'Orca' : 'The terminal window');
 
 // Start a member of this lead with the project's runner_member (see pickRunner). runner forces one
-// ('headless' | 'orca' | 'window'). Returns { sid, runner, pid, terminal, log, note }.
+// ('auto' | 'headless' | 'orca' | 'window'). A terminal runner that fails to open falls back to headless unless forced. Returns { sid, runner, pid, terminal, log, note }.
 function spawnMember(leadSid, { role, model, stay, task, group, runner } = {}) {
   role = String(role || '').trim().slice(0, 40);
   task = String(task || '').trim();
@@ -428,6 +434,6 @@ function nextHandoff(sid, groupName) {
 }
 
 module.exports = {
-  setMember, recordClaudePid, RUNNERS, configuredRunner, pickRunner, spawnOptions, spawnMember, findMember, sendMember, listMembers,
+  setMember, recordClaudePid, RUNNERS, configuredRunner, resolveAuto, pickRunner, spawnOptions, spawnMember, findMember, sendMember, listMembers,
   endMember, findCard, prepareHandoff, groupAction, listGroups, pruneGroups, nextHandoff,
 };

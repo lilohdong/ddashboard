@@ -163,6 +163,11 @@ test('sidebar: team mode orders team > lead > groups > members, with "+ member" 
   state.teams.proj.runner_lead = 'orca';
   const v = M.main.renderMain(state, ui, t);
   assert.match(v.mode, /data-runner="runner_lead"[\s\S]*?<option value="orca" selected>/);
+  // an unset runner shows auto, with what auto starts here once the server has checked
+  delete state.teams.proj.runner_member;
+  state.runner_auto = 'window';
+  const a = M.main.renderMain(state, ui, t).mode;
+  assert.match(a, /data-runner="runner_member"[^>]*><option value="auto" selected>auto → terminal window</);
   assert.equal(v.reports.hidden, false);
 });
 

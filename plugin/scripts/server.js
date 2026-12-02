@@ -3,19 +3,20 @@
 //   GET  /            dashboard page (web/index.html); static files: /i18n.js (its text in en, ko, zh-CN),
 //                     /web/<name>.mjs, /web/style.css (whitelist, nothing else)
 //   GET  /api/settings, POST /api/settings {lang: en|ko|zh-CN|null} -> dashboard and card language
-//                     POST /api/settings {project, runner_lead?, runner_member?: headless|orca|window} -> how a
-//                     project's new leads (handoff --spawn) and members start (projects.json spawn)
+//                     POST /api/settings {project, runner_lead?, runner_member?: auto|headless|orca|window} -> how a
+//                     project's new leads (handoff --spawn) and members start (projects.json spawn; unset = auto)
 //   GET  /api/state   sessions, replies, recent active cards, last card per session, archived count,
 //                     token usage (usage_total for connected sessions, usage_today), context_warn, lead sessions' lead_baseline, lead_handoff_at,
 //                     context_window and baseline_big (start over half the window),
-//                     teams (mode and teams per project: lead, worktree, groups). ?reports=1 also returns member
+//                     teams (mode and teams per project: lead, worktree, groups, runners), runner_auto (what auto
+//                     starts here: orca|window|headless, null until the first check). ?reports=1 also returns member
 //                     reports (via_lead cards).
 //   POST /api/mode    {project, mode: team, lead, team?} -> add a team led by that session (a name in use is refused)
 //                     {project, mode: solo, team?} -> remove that team (no team: every team); solo when none is left
 //   POST /api/sessions/forget {session_id} | {project, ended: true} -> drop ended sessions from the sidebar
 //   POST /api/sessions/end    {session_id} -> mark an idle, stale session (or one whose Claude process is dead) as ended
 //   POST /api/team/end        {session_id} -> stop a team member (same as `team.js <lead> end <sid>`)
-//   POST /api/team/spawn      {lead, role, model?, stay?, task, group?, runner?: headless|orca|window} -> start a member
+//   POST /api/team/spawn      {lead, role, model?, stay?, task, group?, runner?: auto|headless|orca|window} -> start a member
 //                             for a live lead (runner left out: the project's runner_member)
 //   POST /api/groups          {project, team, action: create|rename|delete, name, new_name?, purge?} -> manage a team's
 //                             groups (team may be left out when the project has one team)
@@ -38,6 +39,7 @@ const { sweepWaiters } = require('./proc/waiter');
 const orca = require('./runners/orca');
 const config = require('./core/config');
 const lifecycle = require('./app/lifecycle');
+const runnerAuto = require('./app/runner-auto');
 const { createRouter } = require('./http/router');
 const migrate = require('./store/migrate');
 const retention = require('./store/retention');
@@ -81,6 +83,7 @@ function tick() {
     if (table.size) procTable = table;
     liveness(table.size ? table : null);
   });
+  runnerAuto.refresh(); // what runner 'auto' means here now, for GET /api/state (runner_auto)
 }
 
 // bug-005: at start and every minute, stop wait commands whose session is gone (any plugin version) and drop stale
@@ -130,6 +133,7 @@ server.listen(PORT, '127.0.0.1', () => {
   writeJson(paths.serverPid, { pid: process.pid, port: PORT, started: new Date().toISOString() });
   console.log(`ddashboard: http://127.0.0.1:${PORT}  (board: ${BOARD_DIR})`);
   sweep();
+  runnerAuto.refresh();
   setInterval(sweep, SWEEP_MS).unref();
   setInterval(tick, TICK_MS).unref();
   setTimeout(retain, 5000).unref();

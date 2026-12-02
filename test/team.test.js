@@ -755,10 +755,15 @@ const windowSpec = async () => {
   return { title, cwd, argv, spec };
 };
 
-test('M-1d: runners default to headless even when Orca runs', async () => {
+test('M-1d: runners default to auto; runners set to headless stay headless even when Orca runs', async () => {
   teamFixture();
   process.env.DDASH_CLAUDE_BIN = fakeClaude();
-  assert.deepEqual(domTeam.runnersOf(project()), { runner_lead: 'headless', runner_member: 'headless' });
+  assert.deepEqual(domTeam.runnersOf(project()), { runner_lead: 'auto', runner_member: 'auto' });
+  try {
+    orcaEnv(); // auto with Orca running: a visible Orca terminal
+    assert.match(team.main(['L1', 'spawn', '--role', 'ui', 'look']).out, /in a visible Orca terminal \(term_fake\)/);
+  } finally { orcaOff(); }
+  assert.equal(appTeams.setRunners(KEY, { runner_lead: 'headless', runner_member: 'headless' }).ok, true);
   try {
     orcaEnv();
     process.env.FAKE_OUT = path.join(BOARD, 'd1.json');
@@ -854,18 +859,19 @@ test('M-1d: an unavailable configured runner falls back to headless with a note;
 
 test('M-1d: setRunners validates; /api/settings with a project saves runners, /api/state shows them', async () => {
   teamFixture();
-  assert.match(appTeams.setRunners(KEY, { runner_lead: 'tmux' }).error, /runner_lead must be one of headless, orca, window/);
+  assert.match(appTeams.setRunners(KEY, { runner_lead: 'tmux' }).error, /runner_lead must be one of auto, headless, orca, window/);
   assert.match(appTeams.setRunners(KEY, {}).error, /required/);
   assert.equal(appTeams.setRunners('nope', { runner_lead: 'orca' }).code, 404);
   await withServer(async (post, base) => {
     const r = await post('/api/settings', { project: KEY, runner_member: 'orca' }, { Origin: base });
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.deepEqual(r.body, { ok: true, runner_lead: 'headless', runner_member: 'orca' });
+    assert.deepEqual(r.body, { ok: true, runner_lead: 'auto', runner_member: 'orca' });
     assert.equal((await post('/api/settings', { project: KEY, runner_lead: 'bad' }, { Origin: base })).status, 400);
     const st = await (await fetch(`${base}/api/state`)).json();
     const tp = Object.values(st.teams).find((x) => x.key === KEY);
     assert.equal(tp.runner_member, 'orca');
-    assert.equal(tp.runner_lead, 'headless');
+    assert.equal(tp.runner_lead, 'auto');
+    assert.ok(['orca', 'window', 'headless', null].includes(st.runner_auto), String(st.runner_auto));
   });
   assert.equal(project().spawn.runner_member, 'orca');
 });
@@ -966,7 +972,7 @@ test('M-1d review: handoff keeps project settings changed while it ran; /api/tea
   await withServer(async (post) => {
     const r = await post('/api/team/spawn', { lead: 'L1', role: 'qa', task: 'x', runner: 'tmux' });
     assert.equal(r.status, 400);
-    assert.match(r.body.error, /runner must be one of headless, orca, window/);
+    assert.match(r.body.error, /runner must be one of auto, headless, orca, window/);
   });
 });
 

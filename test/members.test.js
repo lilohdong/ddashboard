@@ -176,7 +176,63 @@ test('runners: a forced runner that cannot run is refused; a configured one fall
   assert.equal(p.how, 'headless');
   assert.match(p.note, /configured runner orca is not available/);
   assert.equal(members.configuredRunner({ spawn: { runner_member: 'window' } }, 'member'), 'window');
-  assert.equal(members.configuredRunner({ spawn: { runner_member: 'tmux' } }, 'member'), 'headless');
+  assert.equal(members.configuredRunner({ spawn: { runner_member: 'tmux' } }, 'member'), 'auto');
+});
+
+test('auto: unset or auto runners resolve at spawn time to orca, else window, else headless; never refused', () => {
+  reset();
+  assert.equal(members.configuredRunner({}, 'member'), 'auto');
+  assert.equal(members.configuredRunner({ spawn: { runner_lead: 'auto' } }, 'lead'), 'auto');
+  try {
+    orcaOff(); windowOff();
+    assert.deepEqual(members.pickRunner(undefined, 'auto'), { how: 'headless', note: '' });
+    assert.deepEqual(members.pickRunner('auto'), { how: 'headless', note: '' }); // forced auto is never refused
+    assert.deepEqual(members.pickRunner(), { how: 'headless', note: '' }); // no configured runner = auto
+    fakeWindow();
+    assert.deepEqual(members.pickRunner(undefined, 'auto'), { how: 'window', note: '' });
+    fakeOrca({ up: false });
+    assert.equal(members.pickRunner(undefined, 'auto').how, 'window'); // Orca installed but not running
+    fakeOrca({ up: true });
+    assert.equal(members.pickRunner(undefined, 'auto').how, 'orca');
+    assert.equal(members.resolveAuto(), 'orca');
+  } finally { orcaOff(); windowOff(); }
+});
+
+test('auto: spawn with no runner set opens Orca when it runs; a window that fails to open falls back to headless', async () => {
+  reset();
+  try {
+    fakeOrca();
+    const o = members.spawnMember('L1', { role: 'fe', task: 'build' });
+    assert.deepEqual([o.runner, o.terminal], ['orca', 'term_fake']);
+    assert.equal(sessions()[o.sid].runner, 'orca');
+    orcaOff();
+
+    const bad = path.join(BOARD, 'bad-window.js');
+    fs.writeFileSync(bad, 'process.exit(3);\n');
+    process.env.DDASH_WINDOW = '';
+    process.env.DDASH_WINDOW_BIN = bad;
+    fakeClaude();
+    const w = members.spawnMember('L1', { role: 'be', task: 'api', runner: 'auto' });
+    assert.equal(w.runner, 'headless');
+    assert.match(w.note, /terminal window could not open a terminal .*started headless instead/i);
+    assert.deepEqual([sessions()[w.sid].runner, sessions()[w.sid].headless], ['headless', true]);
+    const run = await waitFor(process.env.FAKE_OUT);
+    assert.deepEqual(run.argv.slice(0, 3), ['-p', '--session-id', w.sid]);
+  } finally { orcaOff(); windowOff(); }
+});
+
+test('auto: the server cache (runner-auto) reports what auto starts here, without blocking', async () => {
+  const runnerAuto = require(path.join(SCRIPTS, 'app', 'runner-auto.js'));
+  try {
+    fakeOrca();
+    assert.equal(await new Promise((r) => runnerAuto.refresh(r)), 'orca');
+    assert.equal(runnerAuto.current(), 'orca');
+    orcaOff(); fakeWindow();
+    assert.equal(await new Promise((r) => runnerAuto.refresh(r)), 'window');
+    windowOff();
+    assert.equal(await new Promise((r) => runnerAuto.refresh(r)), 'headless');
+    assert.equal(runnerAuto.current(), 'headless');
+  } finally { orcaOff(); windowOff(); }
 });
 
 test('list: a member whose Claude process is dead is marked ended (gone); others keep their state', () => {

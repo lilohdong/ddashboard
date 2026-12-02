@@ -28,7 +28,7 @@ What a team costs is roughly **how often a session wakes up × how big its conte
    node ~/.ddashboard/bin/team.js <lead id> spawn --role backend "Read docs/brief.md. Add the /api/mode endpoint ..."
    ```
    Use `--model` for a lighter model on simple roles (QA, docs). Use `--stay` only for a member that should keep waiting for instructions; by default a member finishes and exits, and `send` resumes it later.
-   How it starts is the project's member runner (dashboard: select the project, then the bar above the cards; or `spawn.runner_member` in `projects.json`): `headless` (default), `orca` (a visible interactive `claude` in a new Orca terminal in the lead's worktree, so you can watch it and step in) or `window` (a new OS terminal window). A runner that is not available falls back to headless, and the output says so. `--headless`, `--orca` or `--window` overrides the setting (refused when that runner cannot run). `DDASH_ORCA=0` / `DDASH_WINDOW=0` turn Orca / windows off.
+   How it starts is the project's member runner (dashboard: select the project, then the bar above the cards; or `spawn.runner_member` in `projects.json`): `auto` (default: `orca` when Orca runs, else `window` when a terminal window can open, else `headless`; resolved each time a session starts), `headless`, `orca` (a visible interactive `claude` in a new Orca terminal in the lead's worktree, so you can watch it and step in) or `window` (a new OS terminal window). A runner that is not available falls back to headless, and the output says so. `--headless`, `--orca` or `--window` overrides the setting (refused when that runner cannot run). `DDASH_ORCA=0` / `DDASH_WINDOW=0` turn Orca / windows off.
 
 ## Groups
 
@@ -67,7 +67,7 @@ Handoff docs stay the same size however many handoffs there were:
 Steps:
 
 1. The lead writes a new handoff doc with the current state (see above).
-2. The lead runs `team.js <lead id> handoff <doc>`. It prints the first prompt for the new lead; `--spawn` starts the new lead instead, with the project's lead runner (`spawn.runner_lead`, default headless; terminal title `lead <team>`). `--headless` / `--orca` / `--window` override it and imply `--spawn`.
+2. The lead runs `team.js <lead id> handoff <doc>`. It prints the first prompt for the new lead; `--spawn` starts the new lead instead, with the project's lead runner (`spawn.runner_lead`, default auto; terminal title `lead <team>`). `--headless` / `--orca` / `--window` override it and imply `--spawn`.
 3. Start the new lead with that prompt, e.g. in a new terminal:
    ```
    claude "[ddash lead-handoff from=<old id> doc=<path>] Read only this handoff doc and the team rules <team dir>/lead-rules.md (not older handoff docs), then take over as team lead. Start the wait command from your instructions."

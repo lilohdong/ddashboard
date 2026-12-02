@@ -93,7 +93,7 @@ Claude Code 안에서 실행합니다.
 
 **team 모드**는 내가 대화하는 팀장 세션과, 일을 나눠 맡고 그 팀장에게 보고하는 팀원 세션(기획, 프론트, 백엔드, QA 등)으로 일하는 방식입니다. 팀끼리 팀원을 공유하지 않고, 한 팀의 교대·그룹·정리는 다른 팀에 영향을 주지 않습니다. 둘 사이의 전달은 대시보드 답글과 같은 파일 인박스와 대기 명령을 쓰므로 토큰이 들지 않습니다. `~/.ddashboard/projects.json`에는 프로젝트마다 `teams: { <이름>: { lead, worktree, groups } }`가 저장되고, 이전 설정(`lead`, `lead_name`, `groups`)은 처음 읽을 때 자동으로 옮겨집니다.
 
-- **팀원**은 첫 입력의 태그로 시작합니다: `[ddash role=<역할> lead=<팀장 세션 ID> stay=0|1]`. 팀장이 `team.js`로 띄우며, 방식은 프로젝트의 **팀원 실행 방식**을 따릅니다: `headless`(기본값, `claude -p`를 백그라운드로 실행, 터미널 불필요), `orca`(팀장 worktree의 새 Orca 터미널에 보이는 대화형 `claude`), `window`(OS 새 터미널 창: Windows는 `start cmd /k`, macOS는 `osascript`로 Terminal, Linux는 `x-terminal-emulator`). **팀장 실행 방식**은 `handoff --spawn`으로 띄우는 새 팀장에 같은 방식으로 쓰입니다. 둘 다 대시보드(프로젝트를 고르면 카드 위 막대)나 `~/.ddashboard/projects.json`의 `spawn.runner_member` / `spawn.runner_lead`에서 고릅니다. 고른 방식을 쓸 수 없으면 헤드리스로 띄우고 출력에 그 사실을 남깁니다. 태그를 붙인 지시문을 아무 터미널에 붙여 넣어도 됩니다.
+- **팀원**은 첫 입력의 태그로 시작합니다: `[ddash role=<역할> lead=<팀장 세션 ID> stay=0|1]`. 팀장이 `team.js`로 띄우며, 방식은 프로젝트의 **팀원 실행 방식**을 따릅니다: `auto`(기본값: Orca가 실행 중이면 `orca`, 아니면 터미널 창을 열 수 있을 때 `window`, 그것도 안 되면 `headless`; 세션을 띄울 때마다 정함), `headless`(`claude -p`를 백그라운드로 실행, 터미널 불필요), `orca`(팀장 worktree의 새 Orca 터미널에 보이는 대화형 `claude`), `window`(OS 새 터미널 창: Windows는 `start cmd /k`, macOS는 `osascript`로 Terminal, Linux는 `x-terminal-emulator`). **팀장 실행 방식**은 `handoff --spawn`으로 띄우는 새 팀장에 같은 방식으로 쓰입니다. 둘 다 대시보드(프로젝트를 고르면 카드 위 막대)나 `~/.ddashboard/projects.json`의 `spawn.runner_member` / `spawn.runner_lead`에서 고릅니다. 고른 방식을 쓸 수 없으면 헤드리스로 띄우고 출력에 그 사실을 남깁니다. 태그를 붙인 지시문을 아무 터미널에 붙여 넣어도 됩니다.
 - **팀장**은 다음 명령을 씁니다(정확한 명령줄은 팀장 안내문에 있고, 고정 경로 `~/.ddashboard/bin/team.js`로 실행됩니다):
   | 명령 | 하는 일 |
   |---|---|

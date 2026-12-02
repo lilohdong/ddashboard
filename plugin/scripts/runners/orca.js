@@ -40,6 +40,12 @@ function available() {
   return Boolean(r.ok && r.result?.runtime?.reachable);
 }
 
+// Same, without blocking (the dashboard server): cb(true | false).
+function availableAsync(cb) {
+  if (disabled()) return void cb(false);
+  runAsync(['status', '--json'], 5000, (r) => cb(Boolean(r.ok && r.result?.runtime?.reachable)));
+}
+
 // Open a visible terminal in the Orca worktree that contains dir and run command in it.
 // Returns { handle, pane }. Throws when Orca refuses (e.g. dir is not in an Orca worktree).
 // Orca's path: selector matches a worktree root only, so a subfolder cwd (e.g. <repo>/scripts) is mapped to its git root.
@@ -109,4 +115,4 @@ function launch(sid, args, prompt, cwd, title) {
   return openTerminal({ cwd, title, command: `node "${slash(LAUNCH)}" "${slash(spec)}"` });
 }
 
-module.exports = { launch, run, available, openTerminal, writable, terminalOpen, terminalOpenAsync, closeTerminal, sendText, orcaCommand, worktreeRoot };
+module.exports = { launch, run, available, availableAsync, openTerminal, writable, terminalOpen, terminalOpenAsync, closeTerminal, sendText, orcaCommand, worktreeRoot };

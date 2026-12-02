@@ -9,9 +9,10 @@ const { isEnded } = require('./session');
 const DEFAULT_SPAWN = { permission_mode: 'auto', allowed_tools: ['Bash(git *)', 'Bash(node *)', 'Bash(npm *)'] };
 
 // How new sessions start (plan M-1d): projects.json spawn.runner_lead (a new lead on handoff --spawn) and
-// spawn.runner_member (members). headless | orca | window; default headless.
-const RUNNER_VALUES = ['headless', 'orca', 'window'];
-const runnersOf = (p) => Object.fromEntries(['runner_lead', 'runner_member'].map((k) => [k, RUNNER_VALUES.includes(p?.spawn?.[k]) ? p.spawn[k] : 'headless']));
+// spawn.runner_member (members). auto | headless | orca | window; default auto (resolved at spawn time: orca when
+// Orca runs, else a terminal window when one can open, else headless).
+const RUNNER_VALUES = ['auto', 'headless', 'orca', 'window'];
+const runnersOf = (p) => Object.fromEntries(['runner_lead', 'runner_member'].map((k) => [k, RUNNER_VALUES.includes(p?.spawn?.[k]) ? p.spawn[k] : 'auto']));
 
 const DEFAULT_TEAM_RULES = { peer_talk: false, qa_direct: false };
 

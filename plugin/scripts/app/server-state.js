@@ -10,6 +10,7 @@ const { isStale, STALE_MIN } = require('../domain/session');
 const { leadLimit } = require('../domain/lead-context');
 const { readSettings } = require('./settings');
 const { readProjects } = require('./teams');
+const runnerAuto = require('./runner-auto');
 const cards = require('./cards');
 const replies = require('../store/replies');
 const usage = require('./usage');
@@ -79,6 +80,7 @@ function build({ reports = false } = {}) {
     context_warn: CONTEXT_WARN,
     stale_min: STALE_MIN,
     settings: { lang: readSettings().lang || null },
+    runner_auto: runnerAuto.current(),
   };
 }
 
