@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Team commands for a team lead (run through the fixed path BOARD_DIR/bin/team.js). A CLI only: it parses the
 // arguments and prints; the work is done by app/members.js (shared with the dashboard server).
-//   node team.js <lead sid> spawn --role <role> [--group <g>] [--model <m>] [--stay] [--headless|--orca|--window] "<task>"
-//       start a member with the project's runner_member (projects.json spawn; default headless): headless (claude -p in
-//       the background), orca (a visible interactive claude in an Orca terminal, see runners/orca.js) or window (a new
+//   node team.js <lead sid> spawn --role <role> [--group <g>] [--model <m>] [--stay] [--auto|--headless|--orca|--window] "<task>"
+//       start a member with the project's runner_member (projects.json spawn; default auto): auto (orca when Orca can open a
+//       terminal in this worktree, else headless; quiet), headless (claude -p in the background), orca (a visible interactive claude in an Orca terminal, see runners/orca.js) or window (a new
 //       OS terminal window, see runners/window.js). A configured runner that cannot run here falls back to headless
-//       (noted); a runner flag overrides the setting and is refused when it cannot run here.
+//       (noted); a runner flag overrides the setting and is refused when it cannot run here (--auto never is).
 //       Log: BOARD_DIR/logs/<sid>.log. With --group it gets the group's brief and latest handoff before its task.
 //   node team.js <lead sid> send <sid|role> "<text>"
 //       instruction to a member: into its inbox if it is waiting or still running; an idle Orca member gets it
@@ -14,7 +14,7 @@
 //       process is dead or whose Orca terminal is closed is marked ended)
 //   node team.js <lead sid> end <sid|role>       stop a member: close its Orca terminal / stop its processes, mark it ended
 //   node team.js <lead sid> show <card-id>       a card in full (long report details)
-//   node team.js <lead sid> handoff <doc> [--spawn] [--headless|--orca|--window] [--model <m>]
+//   node team.js <lead sid> handoff <doc> [--spawn] [--auto|--headless|--orca|--window] [--model <m>]
 //       prepare a lead handoff; prints the first prompt for the new lead. --spawn starts it with the project's
 //       runner_lead (same rules as members; terminal title 'lead <team>'). A runner flag forces one and implies --spawn. The doc must be under DDASH_HANDOFF_MAX_TOKENS (6000) estimated tokens.
 //   node team.js <lead sid> group create <g> | rename <g> <new> | delete <g> [--purge] | list | prune [<g>]
@@ -34,12 +34,12 @@ const { RUNNERS } = members;
 
 function usage() {
   return `Usage: node team.js <lead session id> <command>
-  spawn --role <role> [--group <g>] [--model <m>] [--stay] [--headless|--orca|--window] "<task>"
+  spawn --role <role> [--group <g>] [--model <m>] [--stay] [--auto|--headless|--orca|--window] "<task>"
   send <sid|role> "<text>"
   list
   end <sid|role>
   show <card-id>
-  handoff <doc-path> [--spawn] [--headless|--orca|--window] [--model <m>]
+  handoff <doc-path> [--spawn] [--auto|--headless|--orca|--window] [--model <m>]
   group create <g> | rename <g> <new> | delete <g> [--purge] | list | prune [<g>]
   next-handoff [<g>]`;
 }
@@ -59,10 +59,10 @@ function parseArgs(argv, booleans = []) {
   return { flags, words };
 }
 
-// The runner flag (--headless | --orca | --window) or undefined.
+// The runner flag (--auto | --headless | --orca | --window) or undefined.
 function runnerFlag(flags) {
   const set = RUNNERS.filter((r) => flags[r]);
-  if (set.length > 1) throw new Error('use only one of --headless, --orca, --window.');
+  if (set.length > 1) throw new Error(`use only one of ${RUNNERS.map((r) => `--${r}`).join(', ')}.`);
   return set[0];
 }
 

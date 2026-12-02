@@ -730,7 +730,7 @@ test('M-1c: team.js handoff --spawn: visible Orca terminal when Orca runs, --hea
     assert.equal(o.code, 1);
     assert.match(o.out, /Orca is not running/);
     assert.equal(teamConf().handoff, undefined);
-    assert.match(team.main(['L1', 'handoff', doc, '--orca', '--headless']).out, /use only one of --headless, --orca, --window/);
+    assert.match(team.main(['L1', 'handoff', doc, '--orca', '--headless']).out, /use only one of --auto, --headless, --orca, --window/);
 
     // Orca down, runner_lead orca: headless with a note. A failed terminal falls back to headless with a note.
     process.env.FAKE_OUT = path.join(BOARD, 'lead-h2.json');
@@ -860,7 +860,7 @@ test('M-1d: an unavailable configured runner falls back to headless with a note;
     assert.equal(w.code, 1);
     assert.match(w.out, /terminal windows are turned off .*Use --headless, or leave out --window/);
     assert.equal(Object.keys(readJson(paths.sessions, {})).length, before);
-    assert.match(team.main(['L1', 'spawn', '--window', '--orca', '--role', 'be', 'api']).out, /use only one of --headless, --orca, --window/);
+    assert.match(team.main(['L1', 'spawn', '--window', '--orca', '--role', 'be', 'api']).out, /use only one of --auto, --headless, --orca, --window/);
     // --window works when a window can open, whatever the setting.
     windowEnv();
     appTeams.setRunners(KEY, { runner_member: 'orca' });
