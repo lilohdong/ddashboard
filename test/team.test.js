@@ -498,7 +498,7 @@ test('team.js spawn: headless claude -p with the tag, default permissions, recor
   assert.equal(got.argv[0], '-p');
   assert.deepEqual(got.argv.slice(got.argv.indexOf('--model'), got.argv.indexOf('--model') + 2), ['--model', 'sonnet']);
   assert.ok(got.argv.includes('auto'));
-  assert.deepEqual(got.argv.slice(-3), ['Bash(git *)', 'Bash(node *)', 'Bash(npm *)']);
+  assert.deepEqual(got.argv.slice(-6), [`Bash(node "${slash(paths.waitBin)}" *)`, `Bash(node "${slash(paths.teamBin)}" *)`, 'Bash(git *)', 'Bash(npm test*)', 'Bash(npm run test*)', 'Bash(npm run lint*)']);
   assert.equal(got.input, `[ddash role=backend lead=L1 stay=0] build the API`);
   assert.equal(got.nested, '');
   const s = readJson(paths.sessions, {})[sid];

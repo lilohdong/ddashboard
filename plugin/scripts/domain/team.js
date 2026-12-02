@@ -6,7 +6,8 @@ const path = require('path');
 const { clearLeadContext } = require('./lead-context');
 const { isEnded } = require('./session');
 
-const DEFAULT_SPAWN = { permission_mode: 'auto', allowed_tools: ['Bash(git *)', 'Bash(node *)', 'Bash(npm *)'] };
+// allowed_tools: the defaults besides the two dashboard commands, which app/members.js adds (their paths depend on the board).
+const DEFAULT_SPAWN = { permission_mode: 'auto', allowed_tools: ['Bash(git *)', 'Bash(npm test*)', 'Bash(npm run test*)', 'Bash(npm run lint*)'] };
 
 // How new sessions start (plan M-1d): projects.json spawn.runner_lead (a new lead on handoff --spawn) and
 // spawn.runner_member (members). auto | headless | orca | window; default auto (resolved at spawn time: orca when

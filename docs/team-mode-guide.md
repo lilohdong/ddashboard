@@ -50,7 +50,7 @@ Groups are optional; members without one are listed as `unassigned`. `role` stay
 - **Instructions** go out with `team.js <lead id> send <role or id> "<text>"`. A waiting or running member gets it from its inbox; an Orca member idle at its prompt gets it typed into its terminal; a finished member is resumed with the same options (in a new Orca terminal or terminal window when it ran in one and that is still available, else headless).
 - **Blocked members** use the `blocked` status with the question in the summary. The lead answers with `send`, or asks you on the dashboard if it is your call.
 - **What reaches you:** decisions, review requests, problems, and finished milestones. Turn on `Member reports` on the dashboard when you want to look over the lead's shoulder.
-- **Permissions:** members run in auto mode (`--permission-mode auto`): a classifier approves safe actions, and `git`, `node` and `npm` commands are always allowed. A denied action is reported as blocked. Adjust per project in `~/.ddashboard/projects.json` (`"spawn": { "permission_mode", "allowed_tools", "model" }`). Avoid `bypassPermissions` unless the work is sandboxed.
+- **Permissions:** members run in auto mode (`--permission-mode auto`): a classifier approves safe actions, and the dashboard's wait and team commands, `git`, `npm test`, `npm run test*` and `npm run lint*` are always allowed (other `node` and `npm` commands go through the classifier). A project's own `allowed_tools` replace this list. A denied action is reported as blocked. Adjust per project in `~/.ddashboard/projects.json` (`"spawn": { "permission_mode", "allowed_tools", "model" }`). Avoid `bypassPermissions` unless the work is sandboxed.
 
 ## Lead handoff
 

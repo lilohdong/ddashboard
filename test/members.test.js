@@ -235,6 +235,44 @@ test('auto: the server cache (runner-auto) reports what auto starts here, withou
   } finally { orcaOff(); windowOff(); }
 });
 
+test('permissions: the default allow list names the exact wait/team commands of the rules, git, npm test/lint', async () => {
+  reset();
+  const appRules = require(path.join(SCRIPTS, 'app', 'rules.js'));
+  const proj = () => readJson(paths.projects, {})[KEY];
+  const tools = members.spawnOptions(proj(), {}).allowed_tools;
+  const wait = slash(paths.waitBin); // the board is a custom DDASH_BOARD_DIR here (a temp folder; backslashes on Windows)
+  const teamBin = slash(paths.teamBin);
+  assert.deepEqual(tools, [`Bash(node "${wait}" *)`, `Bash(node "${teamBin}" *)`, 'Bash(git *)', 'Bash(npm test*)', 'Bash(npm run test*)', 'Bash(npm run lint*)']);
+  assert.ok(!tools.some((x) => x.includes(String.fromCharCode(92))), 'forward slashes only');
+  assert.ok(!tools.includes('Bash(node *)') && !tools.includes('Bash(npm *)'));
+
+  // Every node "<bin>" <sid> command in the lead's and a member's instructions is matched by one of the rules.
+  const allows = (cmd) => tools.some((t) => { const m = t.match(/^Bash\((.*) \*\)$/); return m && cmd.startsWith(`${m[1]} `); });
+  writeJson(paths.sessions, { ...sessions(), M1: member('M1') });
+  const texts = [appRules.rulesFor(sessions().L1, proj()), appRules.rulesFor(sessions().M1, proj())].join('\n');
+  const cmds = [...texts.matchAll(/node "[^"]+" \S+(?: [\w-]+)?/g)].map((m) => m[0]);
+  assert.ok(cmds.some((c) => c.includes('/bin/wait.js')) && cmds.some((c) => c.includes('/bin/team.js')), cmds.join('\n'));
+  for (const c of cmds) assert.ok(allows(c), `not allowed: ${c}`);
+  assert.ok(!allows('node -e "1"') && !allows('node other.js'));
+
+  // A spawned member gets them on its command line.
+  fakeClaude();
+  const r = members.spawnMember('L1', { role: 'qa', task: 'check', runner: 'headless' });
+  const run = await waitFor(process.env.FAKE_OUT);
+  const at = run.argv.indexOf('--allowedTools');
+  assert.deepEqual(run.argv.slice(at + 1, at + 1 + tools.length), tools);
+  assert.equal(sessions()[r.sid].spawn.allowed_tools.length, tools.length);
+});
+
+test('permissions: a project with its own allowed_tools keeps exactly that list', () => {
+  reset();
+  assert.deepEqual(members.spawnOptions({ spawn: { allowed_tools: ['Bash(make *)'] } }, {}).allowed_tools, ['Bash(make *)']);
+  assert.deepEqual(members.spawnOptions({ spawn: { allowed_tools: [] } }, {}).allowed_tools, []);
+  assert.deepEqual(members.spawnOptions({ spawn: { allowed_tools: 'Bash(make *)' } }, {}).allowed_tools, ['Bash(make *)']);
+  const o = members.spawnOptions({ spawn: { permission_mode: 'acceptEdits', runner_member: 'orca' } }, { model: 'opus' });
+  assert.deepEqual([o.permission_mode, o.model, o.allowed_tools.length], ['acceptEdits', 'opus', 6]);
+});
+
 test('list: a member whose Claude process is dead is marked ended (gone); others keep their state', () => {
   reset({ M1: member('M1', { claude_pid: 2147483646 }), M2: member('M2', { role: 'fe', headless: true }) });
   const rows = members.listMembers('L1');

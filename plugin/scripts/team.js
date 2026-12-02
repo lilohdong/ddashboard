@@ -24,7 +24,7 @@
 //       create the next handoff-NNN.md in the group folder (exclusively: never a number in use) and print its path
 // Each command works on the caller's own team only; other teams in the repo are never touched.
 // Headless permissions come from projects.json[<project>].spawn = { permission_mode, allowed_tools },
-// default: auto (the auto-mode classifier) + Bash(git *), Bash(node *), Bash(npm *). DDASH_CLAUDE_BIN overrides the claude command.
+// default: auto (the auto-mode classifier) + the wait and team commands, Bash(git *), npm test/lint (app/members.js spawnOptions). DDASH_CLAUDE_BIN overrides the claude command.
 const path = require('path');
 const { paths, safeId } = require('./core/paths');
 const members = require('./app/members');

@@ -24,6 +24,7 @@ const lifecycle = require('./lifecycle');
 const { readProjects, updateProjects } = require('./teams');
 const groups = require('./groups');
 const { pruneGroup, latestHandoff, reserveHandoff, existingLeadRules, leadRulesPath } = require('./team-files');
+const { rulesCtx } = require('./rules');
 
 const slash = (p) => String(p).replace(/\\/g, '/');
 
@@ -60,14 +61,24 @@ function ownTeam(project, leadSid) {
   return t;
 }
 
+// The two dashboard commands a session is told to run (wait and team, domain/rules.js), allowed exactly as the
+// instructions write them: node "<board>/bin/wait.js" <sid> ... (forward slashes, also on Windows and with a
+// custom DDASH_BOARD_DIR).
+function boardTools() {
+  const c = rulesCtx();
+  return [`Bash(node "${c.waitBin}" *)`, `Bash(node "${c.teamBin}" *)`];
+}
+
 // Headless permissions come from projects.json[<project>].spawn = { permission_mode, allowed_tools },
-// default: auto (the auto-mode classifier) + Bash(git *), Bash(node *), Bash(npm *).
+// default: auto (the auto-mode classifier) + the dashboard commands, Bash(git *), and npm test / npm run test /
+// npm run lint. A project's own allowed_tools replace the whole list.
 function spawnOptions(project, flags) {
   const conf = { ...DEFAULT_SPAWN, ...(project.spawn || {}) };
+  const custom = project.spawn && project.spawn.allowed_tools !== undefined;
   return {
     model: flags.model || conf.model || undefined,
     permission_mode: conf.permission_mode,
-    allowed_tools: [].concat(conf.allowed_tools || []),
+    allowed_tools: custom ? [].concat(conf.allowed_tools || []) : [...boardTools(), ...DEFAULT_SPAWN.allowed_tools],
   };
 }
 
@@ -434,6 +445,6 @@ function nextHandoff(sid, groupName) {
 }
 
 module.exports = {
-  setMember, recordClaudePid, RUNNERS, configuredRunner, resolveAuto, pickRunner, spawnOptions, spawnMember, findMember, sendMember, listMembers,
+  setMember, recordClaudePid, boardTools, RUNNERS, configuredRunner, resolveAuto, pickRunner, spawnOptions, spawnMember, findMember, sendMember, listMembers,
   endMember, findCard, prepareHandoff, groupAction, listGroups, pruneGroups, nextHandoff,
 };
