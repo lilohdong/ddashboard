@@ -11,7 +11,7 @@ const path = require('path');
 process.env.DDASH_HANDOFF_MAX_TOKENS = '8000'; // fixed for the snapshot
 const rules = require('../plugin/scripts/domain/rules');
 
-const SNAPSHOT = { ver: 3, hash: '8ff8f5efc110750d' };
+const SNAPSHOT = { ver: 5, hash: '70d251aaf9ef8142' };
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -68,11 +68,13 @@ test('texts: the command paths are read only by the texts that use them', () => 
 test('stamp / needsUpdate: mode first, then language, then text version', () => {
   const v = { mode: 3, lang: 2 };
   const s = rules.stamp(v);
-  assert.deepEqual(s, { rules_ver: 3, lang_ver: 2, text_ver: rules.RULES_TEXT_VER });
+  assert.deepEqual(s, { rules_ver: 3, lang_ver: 2, text_ver: rules.RULES_TEXT_VER, joined: undefined });
   assert.equal(rules.needsUpdate(s, v), '');
   assert.equal(rules.needsUpdate({ ...s, rules_ver: 1, lang_ver: 0 }, v), 'mode');
   assert.equal(rules.needsUpdate({ ...s, lang_ver: 0, text_ver: 0 }, v), 'lang');
   assert.equal(rules.needsUpdate({ ...s, text_ver: 0 }, v), 'text');
+  assert.equal(rules.needsUpdate({ ...s, joined: true }, v), 'team'); // adopted into a team: first, before mode
+  assert.match(rules.updateText('team', {}, 'R'), /added to a team as a member/);
   assert.equal(rules.needsUpdate({}, {}), rules.RULES_TEXT_VER ? 'text' : '');
   assert.equal(rules.needsUpdate(null, v), '');
   assert.match(rules.updateText('mode', { mode: 'team' }, 'R'), /^\[ddashboard\] The project's dashboard mode changed \(now team\)\. Updated instructions:\nR$/);

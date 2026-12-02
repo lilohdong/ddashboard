@@ -14,6 +14,9 @@
 //       process is dead or whose Orca terminal is closed is marked ended)
 //   node team.js <lead sid> end <sid|role>       stop a member: close its Orca terminal / stop its processes, mark it ended
 //   node team.js <lead sid> show <card-id>       a card in full (long report details)
+//   node team.js <lead sid> adopt <sid|prefix> [--role <role>]   take a running session of this project (started
+//       anywhere) as a member; it gets the member rules on its next prompt. adopt --auto on|off: new untagged
+//       sessions of the project join this team (only while it is the project's only team). See app/join.js.
 //   node team.js <lead sid> handoff <doc> [--spawn] [--auto|--headless|--orca|--window] [--model <m>]
 //       prepare a lead handoff; prints the first prompt for the new lead. --spawn starts it with the project's
 //       runner_lead (same rules as members; terminal title 'lead <team>'). A runner flag forces one and implies --spawn. The doc must be under DDASH_HANDOFF_MAX_TOKENS (6000) estimated tokens.
@@ -28,6 +31,7 @@
 const path = require('path');
 const { paths, safeId } = require('./core/paths');
 const members = require('./app/members');
+const join = require('./app/join');
 const { claudeCommand, interactiveArgs, quoteCmd, claudeArgs } = require('./runners/claude-cmd');
 
 const { RUNNERS } = members;
@@ -39,6 +43,7 @@ function usage() {
   list
   end <sid|role>
   show <card-id>
+  adopt <sid|prefix> [--role <role>] | adopt --auto on|off
   handoff <doc-path> [--spawn] [--auto|--headless|--orca|--window] [--model <m>]
   group create <g> | rename <g> <new> | delete <g> [--purge] | list | prune [<g>]
   next-handoff [<g>]`;
@@ -164,9 +169,23 @@ function cmdGroup(leadSid, argv) {
   throw new Error(`unknown group command ${action}`);
 }
 
+function cmdAdopt(leadSid, argv) {
+  const { flags, words } = parseArgs(argv);
+  if (flags.auto !== undefined) {
+    const on = /^(1|on|true|yes)$/i.test(String(flags.auto));
+    if (!on && !/^(0|off|false|no)$/i.test(String(flags.auto))) throw new Error('adopt --auto needs on or off.');
+    const r = join.setAutoAdopt(leadSid, on);
+    if (!on) return `Team ${r.team}: new sessions no longer join automatically.`;
+    return `Team ${r.team}: new untagged sessions of this project join as members${r.teams > 1 ? ' (not now: the project has other teams; only a single team adopts automatically)' : ''}.`;
+  }
+  if (!words[0]) throw new Error('adopt needs a session id (or its first 4+ characters).');
+  const r = join.adoptSession(leadSid, words[0], { role: flags.role });
+  return `Adopted ${r.sid} as ${r.role} in team ${r.team}. It gets the member rules on its next prompt; reach it with T send ${r.role} "<text>".`;
+}
+
 const cmdNextHandoff = (sid, argv) => members.nextHandoff(sid, argv[0]);
 
-const COMMANDS = { spawn: cmdSpawn, send: cmdSend, list: cmdList, end: cmdEnd, show: cmdShow, handoff: cmdHandoff, group: cmdGroup, 'next-handoff': cmdNextHandoff };
+const COMMANDS = { spawn: cmdSpawn, send: cmdSend, list: cmdList, end: cmdEnd, show: cmdShow, adopt: cmdAdopt, handoff: cmdHandoff, group: cmdGroup, 'next-handoff': cmdNextHandoff };
 
 function main(argv) {
   const [leadArg, cmd, ...rest] = argv;

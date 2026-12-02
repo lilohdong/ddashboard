@@ -11,6 +11,7 @@ const path = require('path');
 //   str: the trimmed text
 //   path: a folder; a leading ~ means the home folder
 //   off: a switch that is on unless set to 0/false/off/no
+//   on: a switch that is off unless set to 1/true/on/yes
 function parseNum(v, def) {
   v = String(v ?? '').trim();
   if (!v) return def;
@@ -23,6 +24,7 @@ const PARSERS = {
   str: (v, def) => String(v ?? '').trim() || def,
   path: (v, def) => (String(v ?? '').trim() || def).replace(/^~(?=$|[\\/])/, os.homedir()),
   off: (v) => !/^(0|false|off|no)$/i.test(String(v ?? '').trim()),
+  on: (v) => /^(1|true|on|yes)$/i.test(String(v ?? '').trim()),
 };
 
 const TABLE = [
@@ -39,6 +41,7 @@ const TABLE = [
   { name: 'DDASH_RETAIN_LOG_DAYS', type: 'pos', def: 30, doc: 'Days a file in logs/ is kept after its last change.' },
   { name: 'DDASH_RETAIN_LOG_MB', type: 'pos', def: 50, doc: 'Size cap of logs/ (MB); the oldest files go first.' },
   // Sessions
+  { name: 'DDASH_OFF', type: 'on', def: false, doc: 'Set to 1 to keep a session off the dashboard: no instructions, not registered (set it before starting claude).' },
   { name: 'DDASH_NAME', type: 'str', def: '', doc: 'Session name shown on the dashboard (default: the folder name, or the member role).' },
   // Wait command
   { name: 'DDASH_POLL_MS', type: 'pos', def: 1500, doc: 'Wait command inbox poll interval (ms).' },
@@ -78,7 +81,7 @@ const isSet = (name) => (entry(name), Boolean(String(process.env[name] ?? '').tr
 const envNum = (name, def) => parseNum(process.env[name], def);
 
 function doc() {
-  const fmt = (e) => (e.type === 'off' ? 'on' : e.name === 'DDASH_BOARD_DIR' ? '`~/.ddashboard`' : e.def === '' ? '—' : `\`${e.def}\``);
+  const fmt = (e) => (e.type === 'off' ? 'on' : e.type === 'on' ? 'off' : e.name === 'DDASH_BOARD_DIR' ? '`~/.ddashboard`' : e.def === '' ? '—' : `\`${e.def}\``);
   return [
     '# Configuration',
     '',
@@ -92,7 +95,7 @@ function doc() {
     ...TABLE.map((e) => `| \`${e.name}\` | ${e.type} | ${fmt(e)} | ${e.doc} |`),
     '',
     'Types: num = number ≥ 0 (0 is a value), pos = number > 0 (0 means the default), str = text, path = folder',
-    '(leading `~` = home), off = on unless `0`, `false`, `off` or `no`.',
+    '(leading `~` = home), off = on unless `0`, `false`, `off` or `no`, on = off unless `1`, `true`, `on` or `yes`.',
     '',
   ].join('\n');
 }

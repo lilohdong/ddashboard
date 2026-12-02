@@ -29,6 +29,8 @@ What a team costs is roughly **how often a session wakes up × how big its conte
    ```
    Use `--model` for a lighter model on simple roles (QA, docs). Use `--stay` only for a member that should keep waiting for instructions; by default a member finishes and exits, and `send` resumes it later.
    How it starts is the project's member runner (dashboard: select the project, then the bar above the cards; or `spawn.runner_member` in `projects.json`): `auto` (default: `orca` when Orca runs, else `headless`; resolved each time a session starts), `headless`, `orca` (a visible interactive `claude` in a new Orca terminal in the lead's worktree, so you can watch it and step in) or `window` (a new OS terminal window). A runner that is not available falls back to headless, and the output says so. `--headless`, `--orca` or `--window` overrides the setting (refused when that runner cannot run). `DDASH_ORCA=0` / `DDASH_WINDOW=0` turn Orca / windows off.
+4. Sessions you started yourself can join too: type `/ddashboard:dashboard join <team> [role]` in the session, or let the lead run `team.js <lead id> adopt <session id or its first 4+ characters> [--role <role>]` (the session gets the member rules on its next prompt). `adopt --auto on` makes new untagged sessions of the project join the lead's team, as long as it is the project's only team. Joined members keep a wait command running, so `send` reaches them.
+5. `DDASH_OFF=1` (set before starting `claude`) keeps a session off the dashboard. `claude -p` runs are not registered unless the dashboard started them. `/clear` in a lead or member keeps its place in the team under the new session id.
 
 ## Groups
 
