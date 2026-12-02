@@ -1,17 +1,20 @@
 // A JSON map file ({ id: record }) behind a lock: read(), get(id), update(fn), patch(id, fields),
 // patchDiff(id, before, after).
 // update(fn): lock, read the file, let fn change the map, write it only when it changed, unlock. Returns fn's result.
+// It throws (and writes nothing) when the file exists but cannot be read or parsed.
 // Nested updates of the same file in one process share the map of the outermost one (written once, at its end),
 // and reads during an update see that map, so code called from inside an update never works on a stale copy.
 const { withLock } = require('../core/lock');
-const { readJson, writeJson } = require('../core/fsx');
+const { readJson, readJsonStrict, writeJson } = require('../core/fsx');
 
 function mapStore(file, lockName) {
   let current = null;
 
+  const isMap = (m) => m && typeof m === 'object' && !Array.isArray(m);
+  // For looking only: {} when the file is missing or cannot be read.
   const readFile = () => {
     const m = readJson(file, {});
-    return m && typeof m === 'object' && !Array.isArray(m) ? m : {};
+    return isMap(m) ? m : {};
   };
 
   // The whole map: a fresh copy from disk, or the map of an update in progress.
@@ -24,7 +27,9 @@ function mapStore(file, lockName) {
   function update(fn) {
     if (current) return fn(current);
     return withLock(lockName, () => {
-      const m = readFile();
+      // Strict: a read that fails (locked file, invalid JSON) throws instead of handing fn an empty map that would
+      // then be written over the real file.
+      const m = readJsonStrict(file, {}, isMap);
       const before = JSON.stringify(m);
       current = m;
       let r;

@@ -3,7 +3,8 @@
 const fs = require('fs');
 const path = require('path');
 const { paths, safeId } = require('../core/paths');
-const { ensureDir, readJson, writeJson } = require('../core/fsx');
+const { ensureDir, readText, renameRetry, writeJson } = require('../core/fsx');
+const { log } = require('../core/log');
 const { newId } = require('../core/ids');
 
 // Put a message into a session's inbox. type: reply | report | order.
@@ -15,7 +16,8 @@ function deliver(sid, msg) {
 }
 
 // Move pending messages from the inbox to done/. rename is atomic, so each message is taken exactly once even with
-// competing processes.
+// competing processes. A message that cannot be read after the rename (file locked by an antivirus or indexer) is
+// moved back to the inbox for the next take, never dropped. One that is not valid JSON stays in done/ (logged).
 function take(sid) {
   const dir = paths.inbox(sid);
   let files;
@@ -27,9 +29,18 @@ function take(sid) {
     try {
       ensureDir(paths.done(sid));
       fs.renameSync(src, dst);
-      const msg = readJson(dst, null);
-      if (msg) out.push(msg);
-    } catch { /* another process took it first */ }
+    } catch { continue; } // another process took it first
+    let text;
+    try { text = readText(dst); } catch (err) {
+      try { renameRetry(dst, src); } catch { /* leave it in done/; logged below */ }
+      log('inbox', `could not read ${f} for ${sid} (${err.code || err.message}); left for the next take`);
+      continue;
+    }
+    let msg = null;
+    try { msg = text === null ? null : JSON.parse(text); } catch {
+      log('inbox', `${f} for ${sid} is not valid JSON; left in done/`);
+    }
+    if (msg) out.push(msg);
   }
   return out;
 }
