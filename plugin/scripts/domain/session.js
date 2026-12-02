@@ -24,6 +24,7 @@
 //   forget    ended -> (record deleted)                                 409 not_ended otherwise
 // ctx.fields on any event but spawn: other fields written with the transition (undefined deletes), only when it
 // is legal; lifecycle fields in it (state, ended, end_reason, replaced_by) are ignored.
+// prompt, stop and end clear the session's needs record (domain/needs: a permission prompt was answered or is gone).
 const config = require('../core/config');
 
 const PHASES = ['pending', 'working', 'idle', 'ended'];
@@ -79,10 +80,10 @@ function step(s, event, ctx) {
     }
     case 'prompt':
       if (p === 'ended') return refuse(s, 409, 'session has ended');
-      return result(s, { state: 'working', last_seen: ts });
+      return result(s, { state: 'working', last_seen: ts, needs: undefined });
     case 'stop':
       if (p === 'ended') return refuse(s, 409, 'session has ended');
-      return result(s, { state: ctx.busy ? 'working' : 'idle', last_seen: ts });
+      return result(s, { state: ctx.busy ? 'working' : 'idle', last_seen: ts, needs: undefined });
     case 'resume':
       if (s.replaced_by || s.end_reason === 'handoff') return refuse(s, 409, 'session was replaced by a handoff');
       return result(s, { state: 'working', last_seen: ts, ended: undefined, end_reason: undefined });
@@ -93,7 +94,7 @@ function step(s, event, ctx) {
       if (reason === 'marked' && !ctx.gone && (s.state === 'working' || ctx.waiting || !ctx.stale)) {
         return refuse(s, 409, 'session is active (working, waiting or seen recently)');
       }
-      const patch = { state: 'ended', ended: ts, end_reason: reason === 'marked' && ctx.gone ? 'gone' : reason };
+      const patch = { state: 'ended', ended: ts, end_reason: reason === 'marked' && ctx.gone ? 'gone' : reason, needs: undefined };
       if (ctx.seen !== false) patch.last_seen = ts;
       if (reason === 'handoff' && ctx.replaced_by) patch.replaced_by = ctx.replaced_by;
       return result(s, patch, [{ type: 'stop', sid, reason: patch.end_reason }]);

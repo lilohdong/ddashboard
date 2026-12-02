@@ -187,7 +187,7 @@ export function renderSide(state, ui, t) {
         <button class="nav sess${r.depth ? ' member' : ''}${r.depth > 1 ? ' depth2' : ''} ${sel('session', s.session_id)}" data-kind="session" data-id="${esc(s.session_id)}" title="${esc(s.cwd)}\n${esc(s.session_id)}">
           <span class="dot ${s.view}"></span>
           <span class="grow">
-            <span class="sname">${esc(s.name)}${nameCount[s.name] > 1 ? ` <span class="sid">${shortId(s.session_id)}</span>` : ''}${sessTags(s, tm, t, lang)}${s.unresponsive ? ` <span class="tag warn" title="${esc(t('side.unresponsiveTitle', { n: staleMin(state) }))}">${esc(t('side.unresponsive'))}</span>` : ''}${urgent[s.session_id] ? ` <span class="count">${esc(t('side.needsYou'))}</span>` : ''}</span>
+            <span class="sname">${esc(s.name)}${nameCount[s.name] > 1 ? ` <span class="sid">${shortId(s.session_id)}</span>` : ''}${sessTags(s, tm, t, lang)}${s.unresponsive ? ` <span class="tag warn" title="${esc(t('side.unresponsiveTitle', { n: staleMin(state) }))}">${esc(t('side.unresponsive'))}</span>` : ''}${urgent[s.session_id] ? ` <span class="count"${urgent[s.session_id].reason === 'permission' ? ` title="${esc(t('side.needsPermission'))}${urgent[s.session_id].message ? `: ${esc(urgent[s.session_id].message)}` : ''}"` : ''}>${esc(t('side.needsYou'))}</span>` : ''}</span>
             <span class="sub">${esc(s.branch || '')} · ${esc(viewName(s.view, t))}${s.pending ? ` · ${esc(t('side.queued', { n: s.pending }))}` : ''}${s.view === 'ended' ? '' : ` · ${ago(s.last_seen, t)}`}</span>
             ${usageLine(state, s, t, lang)}
           </span>

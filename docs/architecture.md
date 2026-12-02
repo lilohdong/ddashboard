@@ -75,7 +75,7 @@ server.js → (in request path) team.spawnMember → orca CLI / spawn claude; en
 ### 1.4 Hook entry points (`plugin/hooks/hooks.json`)
 
 SessionStart → `session-start.js`; UserPromptSubmit → `prompt-submit.js`; Stop → `stop-card.js`; SessionEnd →
-`session-end.js`. All gate on `serverPid() && projectActive(cwd)` or on the session being registered.
+`session-end.js`; Notification (matcher `permission_prompt`) → `notification.js` (`app/needs.onNotification`). All gate on `serverPid() && projectActive(cwd)` or on the session being registered.
 
 ### 1.5 HTTP API (127.0.0.1:7357, same-origin check on POST)
 
@@ -371,7 +371,12 @@ Approved folding rule, precisely:
 - Precedence: explicit archive/unarchive > `replaces`/`key` > folding > stopped > age. A keyed `wip` card replaced
   by a same-key card from another session (e.g. after a lead handoff) is `replaced`, not `stopped`.
 - Member reports (`via_lead`) follow the same rule among the member's own cards (visible with `?reports=1`).
-- `needs you` (urgent) uses the effective outcome: a `wip` folded into a `review` card is not urgent by itself; the
+- `needs you` is computed on the server (`domain/needs.js`, `/api/state` `needs`): an unanswered review/blocked
+  latest card, a member's blocked card (flagged `needs_user` by the Stop hook, shown without `?reports=1`), or the
+  session's generic `needs` record (`{type: 'permission', ts, message}`, set by the Notification hook, cleared by the
+  prompt/stop/end transitions). Replies go through `app/reply.replyTo` (inbox, or `claude -p --resume` for a finished
+  headless run; ended sessions are refused until v0.5).
+- It uses the effective outcome: a `wip` folded into a `review` card is not urgent by itself; the
   `review` card is.
 
 ---

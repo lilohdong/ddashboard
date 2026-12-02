@@ -32,6 +32,7 @@ const sessionsStore = require('../store/sessions');
 const { clone } = require('../store/record');
 const { log } = require('../core/log');
 const { parseCard } = require('../domain/card');
+const { flagsUser } = require('../domain/needs');
 const { transition } = require('../domain/session');
 const lifecycle = require('./lifecycle');
 const join = require('./join');
@@ -288,6 +289,7 @@ const onStop = collect(async (input, write) => {
     };
     if (route.to === 'lead') stored.via_lead = route.lead;
     if (route.lead_missing) stored.lead_missing = true;
+    if (flagsUser(card, route.role)) stored.needs_user = true; // a blocked member needs the user too (domain/needs)
     appendCard(stored);
     if (route.to === 'lead') deliver(route.lead, reportMessage(stored, sessions[sid]));
     sessions[sid].last_card = cardKey;

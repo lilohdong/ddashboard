@@ -15,9 +15,18 @@ export const outcome = (c) => c.outcome || c.status;
 export const repliedIds = (state) => new Set(state.replies.map((r) => r.card_id));
 export const answered = (c, replied) => URGENT.has(outcome(c)) && replied.has(c.id);
 
-// A session needs you when its latest card's outcome is "needs review" or "blocked".
-// last_by_session covers archived and older cards too; fall back to cards for 0.1.0 servers.
+// A session needs you: the server's state.needs (domain/needs.js: an unanswered review/blocked card, a member's
+// blocked card flagged needs_user, or a permission prompt). A card you archived here meanwhile no longer counts.
+// { sid: 1 | { reason, message?, ... } }. Servers before 0.4 send no needs: computed here from last_by_session.
 export function urgentBySession(state, ui) {
+  if (state.needs) {
+    const out = {};
+    for (const [sid, n] of Object.entries(state.needs)) {
+      if (n.reason === 'card' && ui.overrides[n.card_id] === true) continue;
+      out[sid] = n;
+    }
+    return out;
+  }
   let last = state.last_by_session;
   if (!last) {
     last = {};

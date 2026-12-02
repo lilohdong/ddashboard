@@ -55,7 +55,7 @@ To turn it off, type `/ddashboard:dashboard off`. The server stops once no proje
   | Green dot | Listening — a reply is delivered immediately |
   | Gray dot | Idle — a reply is delivered when the next turn ends |
   | Hollow dot | Ended (hidden by default) |
-  | `needs you` | The session's latest card is "Needs review" or "Blocked" and you haven't replied yet |
+  | `needs you` | The session's latest card is "Needs review" or "Blocked" and you haven't replied yet, a team member is blocked (its card shows in the feed and takes your reply), or the session waits on a permission prompt in its terminal |
 - **Token meter:** each session line shows its context size after the last turn (e.g. `ctx 120k`) and its cumulative tokens since it connected. The context size turns red above `DDASH_CONTEXT_WARN` (150k by default). Below the session list, `Today` shows today's input, cache-read, and output tokens across all sessions. Hover over either for the exact numbers (cache writes and turns included). The Stop hook reads these from the session transcript; nothing calls the model.
 - **Search:** the search box at the top (`/` to focus, `Esc` to clear) searches every card, archived ones included.
 - **Filters:** narrow cards by status, with a count for each.
@@ -139,6 +139,7 @@ Recommended workflow: [Team mode guide](docs/team-mode-guide.md).
 | `SessionStart` | Registers new sessions in connected projects and gives them the card rules (team mode: on the first prompt instead, to read the member tag) |
 | `UserPromptSubmit` | Turns the dashboard on/off, adds or removes a team, registers members and lead handoffs from their tag, connects sessions that started earlier, marks the session "Working" |
 | `Stop` | Records cards and the turn's token usage (`usage/YYYY-MM.jsonl`), sends member cards to their lead (team mode), delivers waiting messages, marks the session "Idle" |
+| `Notification` | On a permission prompt, marks a connected session `needs you` until its next prompt, Stop or end |
 | `SessionEnd` | Marks the session "Ended" |
 
 No hook calls the model, and none of them print anything in sessions that aren't connected.

@@ -65,7 +65,7 @@ function decorate(card, v) {
 }
 
 // Recent active top-level cards, each with the cards folded under it (folded: oldest first).
-// Member reports to a lead (via_lead) are left out unless reports is true.
+// Member reports to a lead (via_lead) are left out unless reports is true or the report needs the user (needs_user).
 function state(limit = 300, { reports = false, sessions = sessionsStore.read() } = {}) {
   refresh();
   const v = views(sessions);
@@ -76,7 +76,7 @@ function state(limit = 300, { reports = false, sessions = sessionsStore.read() }
     const c = ix.cards[i];
     const cv = v.get(c.id);
     if (cv.archived) { archivedCount++; continue; }
-    if (!reports && c.via_lead) continue;
+    if (!reports && c.via_lead && !c.needs_user) continue;
     if (cv.folded_into) { (folded.get(cv.folded_into) || folded.set(cv.folded_into, []).get(cv.folded_into)).push(decorate(c, cv)); continue; }
     if (recent.length < limit) recent.push(decorate(c, cv));
   }
@@ -86,6 +86,7 @@ function state(limit = 300, { reports = false, sessions = sessionsStore.read() }
     const cv = v.get(c.id);
     last[sid] = { id: c.id, status: c.status, outcome: cv.outcome, title: c.title, ts: c.ts, archived: cv.archived };
     if (c.via_lead) last[sid].via_lead = c.via_lead;
+    if (c.needs_user) last[sid].needs_user = true;
   }
   return { cards: recent.reverse(), last_by_session: last, archived_count: archivedCount };
 }

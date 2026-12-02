@@ -34,18 +34,20 @@ export function cardHtml(c, byCard, state, ui, t) {
   const open = v.open;
   const details = typeof c.details === 'string' && c.details.trim() ? c.details : '';
   const leadName = c.via_lead ? state.sessions[c.via_lead]?.name || t('tag.lead') : '';
-  const replyBox = c.via_lead
+  // A member's report goes to its lead; one flagged needs_user (blocked) takes your reply directly.
+  const replyBox = c.via_lead && !c.needs_user
     ? `<div class="closed">${esc(t('card.reportClosed', { name: leadName }))}</div>`
     : open ? `<form data-sid="${esc(c.session_id)}" data-id="${esc(c.id)}" data-title="${esc(c.title)}">
         <textarea data-card="${esc(c.id)}" placeholder="${esc(t('card.replyPlaceholder'))}" title="${esc(t('card.sendTitle'))}">${esc(ui.drafts[c.id] || '')}</textarea>
         <button>${esc(t('card.send'))}</button>
       </form>` : `<div class="closed">${esc(t('card.closed'))}</div>`;
   return `
-    <article class="card${c.via_lead ? ' report' : ''}" data-id="${esc(c.id)}">
+    <article class="card${c.via_lead && !c.needs_user ? ' report' : ''}" data-id="${esc(c.id)}">
       <div class="card-head">
         <span class="badge s-${esc(v.status)}${v.answered ? ' answered' : ''}"${v.stopped ? ` title="${esc(t('card.stoppedTitle'))}"` : ''}>${esc(statusName(v.status, t))}</span>${v.answered ? `<span class="badge replied">${esc(t('card.replied'))}</span>` : ''}
         ${v.foldedInto ? `<span class="badge folded" title="${esc(t('card.foldedIntoTitle'))}">${esc(t('card.foldedInto'))}</span>` : ''}
         ${c.archived ? `<span class="badge archived">${esc(t('card.archived'))}</span>` : ''}
+        ${c.needs_user ? `<span class="badge s-blocked">${esc(t('side.needsYou'))}</span>` : ''}
         ${c.via_lead ? `<span class="badge report">${esc(t('card.reportTo', { name: leadName }))}</span>` : ''}
         ${c.lead_missing ? `<span class="badge warn" title="${esc(t('card.leadMissingTitle'))}">${esc(t('card.leadMissing'))}</span>` : ''}
         ${c.key ? `<button class="badge key" data-key="${esc(c.key)}" data-key-project="${esc(c.project_key || '')}" title="${esc(t('card.keyTitle'))}">#${esc(c.key)}${c.key_prev ? ` · ${esc(t('card.keyPrev', { n: c.key_prev }))}` : ''}</button>` : ''}

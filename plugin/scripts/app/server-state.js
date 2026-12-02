@@ -1,5 +1,5 @@
-// GET /api/state: sessions (with their displayed view, team place, pending messages), teams, replies, recent cards
-// and usage. Read-only: it writes no board file (gone sessions are ended by the server's liveness tick).
+// GET /api/state: sessions (with their displayed view, team place, pending messages), teams, replies, recent cards,
+// needs-you and usage. Read-only: it writes no board file (gone sessions are ended by the server's liveness tick).
 const fs = require('fs');
 const path = require('path');
 const { paths } = require('../core/paths');
@@ -15,6 +15,7 @@ const { teamDir } = require('./team-files');
 const cards = require('./cards');
 const replies = require('../store/replies');
 const usage = require('./usage');
+const needs = require('./needs');
 const config = require('../core/config');
 const { view } = require('../domain/session');
 
@@ -69,12 +70,14 @@ function build({ reports = false } = {}) {
   }
   const { cards: recent, last_by_session, archived_count } = cards.state(300, { reports });
   const { usage_total, usage_today } = usage.state(Object.keys(sessions));
+  const recentReplies = replies.recent(1000);
   return {
     teams: teams(projects, sessions),
     sessions,
-    replies: replies.recent(1000),
+    replies: recentReplies,
     cards: recent,
     last_by_session,
+    needs: needs.state(sessions, last_by_session, recentReplies), // needs-you per session (domain/needs)
     archived_count,
     usage_total,
     usage_today,
