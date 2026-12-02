@@ -116,6 +116,14 @@ test('lib.js is gone: no module re-exports the process functions', () => {
   assert.equal(fs.existsSync(path.join(__dirname, '..', 'plugin', 'scripts', 'lib.js')), false);
 });
 
+test('alive: EPERM (a process we may not signal) is alive; ESRCH is dead; no pid is dead', () => {
+  const thrower = (code) => () => { throw Object.assign(new Error(code), { code }); };
+  assert.equal(table.alive(1234, thrower('EPERM')), true);
+  assert.equal(table.alive(1234, thrower('ESRCH')), false);
+  assert.equal(table.alive(0), false);
+  assert.equal(table.alive(process.pid), true);
+});
+
 (async () => {
   let failed = 0;
   for (const t of tests) {
