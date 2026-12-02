@@ -195,6 +195,68 @@ test('app/sessions writers go through the store: setState / markGone / forgetSes
   assert.deepEqual(Object.keys(readJson(paths.sessions, {})), ['A']);
 });
 
+// Make fs.readFileSync fail with `code` for files matching `match` (`times` times, or always), like an antivirus or
+// indexer holding the file. Returns restore().
+function failReads(match, code, times = Infinity) {
+  const real = fs.readFileSync;
+  let n = 0;
+  fs.readFileSync = function (file, ...rest) {
+    if (match(String(file)) && n < times) {
+      n++;
+      throw Object.assign(new Error(`${code}: simulated`), { code });
+    }
+    return real.call(this, file, ...rest);
+  };
+  return () => { fs.readFileSync = real; };
+}
+
+test('update: a transient read error (EBUSY) is retried; one that lasts throws and leaves the file as it was', () => {
+  reset();
+  writeJson(paths.projects, { p1: { active: true } });
+  let restore = failReads((f) => f === paths.projects, 'EBUSY', 3);
+  try { projects.update((m) => { m.p2 = { active: false }; }); } finally { restore(); }
+  assert.deepEqual(Object.keys(readJson(paths.projects, {})).sort(), ['p1', 'p2']);
+
+  const before = fs.readFileSync(paths.projects, 'utf8');
+  restore = failReads((f) => f === paths.projects, 'EPERM');
+  let ran = false;
+  try {
+    assert.throws(() => projects.update((m) => { ran = true; m.p3 = {}; }), (e) => e.code === 'EPERM');
+  } finally { restore(); }
+  assert.equal(ran, false, 'fn never sees a map from a failed read');
+  assert.equal(fs.readFileSync(paths.projects, 'utf8'), before, 'projects.json not rewritten');
+  assert.ok(!fs.existsSync(lockFile('projects')), 'lock released');
+});
+
+test('update: invalid JSON (truncated file, or not a map) is never overwritten; a .corrupt copy is kept', () => {
+  for (const text of ['{"p1": {"active": tr', '[1, 2]', '']) {
+    reset();
+    fs.writeFileSync(paths.projects, text);
+    assert.throws(() => projects.update((m) => { m.p2 = {}; }), (e) => e.code === 'ECORRUPT', JSON.stringify(text));
+    assert.equal(fs.readFileSync(paths.projects, 'utf8'), text);
+    assert.equal(fs.readFileSync(`${paths.projects}.corrupt`, 'utf8'), text);
+    assert.deepEqual(projects.read(), {}, 'plain reads still get an empty map');
+  }
+  reset();
+  assert.equal(projects.update((m) => { m.p1 = { active: true }; return 'ok'; }), 'ok', 'a missing file starts empty');
+  assert.deepEqual(readJson(paths.projects, {}), { p1: { active: true } });
+});
+
+test('inbox take: a message that cannot be read is put back for the next take, not lost', () => {
+  reset();
+  const inbox = require('../plugin/scripts/store/inbox');
+  const msg = inbox.deliver('S1', { text: 'hello' });
+  const restore = failReads((f) => f.includes(`${path.sep}done${path.sep}`), 'EBUSY');
+  let got;
+  try { got = inbox.take('S1'); } finally { restore(); }
+  assert.deepEqual(got, []);
+  assert.ok(fs.existsSync(path.join(paths.inbox('S1'), `${msg.id}.json`)), 'back in the inbox');
+  assert.match(appLog(), /could not read .* left for the next take/);
+  got = inbox.take('S1');
+  assert.deepEqual(got.map((m) => m.text), ['hello']);
+  assert.deepEqual(inbox.take('S1'), [], 'taken once');
+});
+
 (async () => {
   let failed = 0;
   for (const t of tests) {

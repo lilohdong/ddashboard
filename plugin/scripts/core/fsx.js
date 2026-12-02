@@ -1,6 +1,6 @@
 // File helpers for board files: JSON, JSONL, atomic writes, tail reads.
 // atomicWrite = tmp file + rename. On Windows a rename over a file another process has open fails for a moment
-// with EPERM/EBUSY/EACCES; it is retried (10 times, 20-50 ms apart) before giving up.
+// with EPERM/EBUSY/EACCES; it is retried (10 times, 20-50 ms apart) before giving up. Reads retry the same way.
 const fs = require('fs');
 const path = require('path');
 
@@ -13,8 +13,42 @@ function ensureDir(d) {
   fs.mkdirSync(d, { recursive: true });
 }
 
+// Read a file's text, retrying transient Windows sharing errors (antivirus, indexer: EPERM/EBUSY/EACCES).
+// null when the file does not exist; throws any other error (or a transient one that outlasts the retries).
+function readText(file, retries = RETRIES) {
+  for (let i = 0; ; i++) {
+    try { return fs.readFileSync(file, 'utf8'); } catch (err) {
+      if (err.code === 'ENOENT') return null;
+      if (!RETRY_CODES.has(err.code) || i >= retries - 1) throw err;
+      sleep(20 + Math.floor(Math.random() * 31));
+    }
+  }
+}
+
+// Lenient read for callers that only look: the parsed file, or fallback when it is missing, unreadable or not JSON.
+// Never use its result to write the file back (see readJsonStrict).
 function readJson(file, fallback) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+  try {
+    const text = readText(file);
+    return text === null ? fallback : JSON.parse(text);
+  } catch { return fallback; }
+}
+
+// Strict read for read-modify-write: fallback only when the file does not exist. A read error that outlasts the
+// retries is thrown; text that is not valid JSON (or fails valid(parsed)) is copied to <file>.corrupt and an
+// ECORRUPT error is thrown, the file itself is left as it is. So a failed read never turns into an empty map that
+// the caller writes back over the real data.
+function readJsonStrict(file, fallback, valid = () => true) {
+  const text = readText(file);
+  if (text === null) return fallback;
+  let data;
+  let ok = false;
+  try { data = JSON.parse(text); ok = valid(data); } catch { /* not JSON */ }
+  if (ok) return data;
+  try { fs.writeFileSync(`${file}.corrupt`, text); } catch { /* best effort */ }
+  const err = new Error(`${file} is not valid JSON; it was left unchanged (copy: ${path.basename(file)}.corrupt)`);
+  err.code = 'ECORRUPT';
+  throw err;
 }
 
 // Rename with retries on transient Windows sharing errors. Throws the last error.
@@ -82,4 +116,4 @@ function readJsonlTail(file, bytes) {
   return rows;
 }
 
-module.exports = { readJsonlTail, ensureDir, readJson, writeJson, atomicWrite, renameRetry, appendJsonl, readJsonl, readTail, sleep };
+module.exports = { readJsonlTail, ensureDir, readJson, readJsonStrict, readText, writeJson, atomicWrite, renameRetry, appendJsonl, readJsonl, readTail, sleep };
