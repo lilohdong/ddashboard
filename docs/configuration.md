@@ -17,6 +17,7 @@ Environment variables, read by `plugin/scripts/core/config.js` only. Dashboard c
 | `DDASH_RETAIN_DONE_DAYS` | pos | `7` | Days a taken inbox message (inbox/<sid>/done/) is kept. |
 | `DDASH_RETAIN_LOG_DAYS` | pos | `30` | Days a file in logs/ is kept after its last change. |
 | `DDASH_RETAIN_LOG_MB` | pos | `50` | Size cap of logs/ (MB); the oldest files go first. |
+| `DDASH_OFF` | on | off | Set to 1 to keep a session off the dashboard: no instructions, not registered (set it before starting claude). |
 | `DDASH_NAME` | str | — | Session name shown on the dashboard (default: the folder name, or the member role). |
 | `DDASH_POLL_MS` | pos | `1500` | Wait command inbox poll interval (ms). |
 | `DDASH_WAIT_CHECK_MS` | pos | `60000` | Wait command owner identity re-check interval (ms, pid reuse). |
@@ -33,4 +34,4 @@ Environment variables, read by `plugin/scripts/core/config.js` only. Dashboard c
 | `DDASH_CONTEXT_WINDOW` | num | `0` | Model context window (tokens); 0: detect (200k, 1M for [1m] models). |
 
 Types: num = number ≥ 0 (0 is a value), pos = number > 0 (0 means the default), str = text, path = folder
-(leading `~` = home), off = on unless `0`, `false`, `off` or `no`.
+(leading `~` = home), off = on unless `0`, `false`, `off` or `no`, on = off unless `1`, `true`, `on` or `yes`.

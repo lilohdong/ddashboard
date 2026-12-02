@@ -7,8 +7,8 @@ const config = require('../core/config');
 // Version of the instruction text itself. Bump it when soloText/leadText/memberText/outsideText change, so
 // running sessions get the new text once (test/rules.test.js fails until you do). 1: card "key". 2: lead command flags.
 // 3: auto runner flag. 4: team files path as a parameter (local or repo), Groups line only once used,
-// shorter Handoff line.
-const RULES_TEXT_VER = 4;
+// shorter Handoff line. 5: T adopt.
+const RULES_TEXT_VER = 5;
 
 const LANG_NAMES = { en: 'English', ko: 'Korean', 'zh-CN': 'Simplified Chinese' };
 // "written in ..." for cards: the chosen language, or the user's language when none is set.
@@ -43,7 +43,7 @@ function leadText(sid, name, c, t = {}) {
   const T = `node "${c.teamBin}" ${sid}`;
   const keep = t.local ? 'local, not tracked by git' : 'you commit it';
   return `${soloText(sid, c)}- Team mode: you are the lead of team "${team}" (other teams in this repo have their own leads and members). The user talks only to you. Member cards reach you as [Team report] through the same wait command; post to the dashboard only what the user must know, decide or review. Do small tasks yourself, spawn members for big ones.
-- Team commands (T = ${T}): T spawn --role <role>${groups ? ' [--group <g>]' : ''} [--model <m>] [--stay] [--auto|--headless|--orca|--window] "<task>" | T send <sid|role> "<text>" | T list | T end <sid|role> | T show <card-id> | T handoff <doc-path> [--spawn] [--auto|--headless|--orca|--window] [--model <m>]
+- Team commands (T = ${T}): T spawn --role <role>${groups ? ' [--group <g>]' : ''} [--model <m>] [--stay] [--auto|--headless|--orca|--window] "<task>" | T send <sid|role> "<text>" | T list | T end <sid|role> | T show <card-id> | T adopt <sid> [--role <r>] (take a running session of this project as a member) | T handoff <doc-path> [--spawn] [--auto|--headless|--orca|--window] [--model <m>]
 - Team files: ${docs}/ (${keep}); fixed rules for every lead of the team: lead-rules.md there.
 - Handoff: when told, write a new current-state doc (under ${handoffMax()} tokens), then T handoff <doc>.
 ${groups ? `- Groups (shared memory in ${docs}/<g>/: brief.md, handoff-NNN.md, notes/): T group create <g> | rename <g> <new> | delete <g> [--purge] | list | prune [<g>]
@@ -86,11 +86,14 @@ function rulesFor(sid, s, place, c) {
 // --- Version stamping: the single place that reads and writes rules_ver / lang_ver / text_ver ---
 
 // v = { mode: project mode_ver, lang: settings.ver }. The fields a session gets when it is given the rules.
-const stamp = (v) => ({ rules_ver: Number(v.mode) || 0, lang_ver: Number(v.lang) || 0, text_ver: RULES_TEXT_VER });
+// joined (set when a session is adopted into a team) is cleared: the rules it gets now are for its new place.
+const stamp = (v) => ({ rules_ver: Number(v.mode) || 0, lang_ver: Number(v.lang) || 0, text_ver: RULES_TEXT_VER, joined: undefined });
 
-// Why a session needs its instructions again: 'mode' | 'lang' | 'text', or '' when they are current.
+// Why a session needs its instructions again: 'team' (it joined a team) | 'mode' | 'lang' | 'text', or '' when they
+// are current.
 function needsUpdate(s, v) {
   if (!s) return '';
+  if (s.joined) return 'team';
   if ((Number(s.rules_ver) || 0) !== (Number(v.mode) || 0)) return 'mode';
   if ((Number(s.lang_ver) || 0) !== (Number(v.lang) || 0)) return 'lang';
   if ((Number(s.text_ver) || 0) !== RULES_TEXT_VER) return 'text';
@@ -99,7 +102,8 @@ function needsUpdate(s, v) {
 
 // The notice that carries updated instructions (why = needsUpdate's answer; mode = the project's mode).
 function updateText(why, { mode, lang }, rules) {
-  const head = why === 'mode' ? `The project's team setup changed (mode: ${mode || 'solo'})`
+  const head = why === 'team' ? 'You were added to a team as a member'
+    : why === 'mode' ? `The project's team setup changed (mode: ${mode || 'solo'})`
     : why === 'lang' ? `The card language changed (now ${cardLanguage(lang)})`
     : 'The dashboard instructions were updated';
   return `[ddashboard] ${head}. Updated instructions:\n${rules}`;
