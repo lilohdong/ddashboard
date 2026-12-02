@@ -18,7 +18,7 @@ async function main(cmd) {
   return USAGE;
 }
 
-module.exports = { start, stop };
+module.exports = { start, stop, status };
 
 if (require.main === module) {
   main(process.argv[2]).then((msg) => console.log(msg));

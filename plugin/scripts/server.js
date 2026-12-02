@@ -31,6 +31,7 @@ const os = require('os');
 // Never keep a worktree as the current folder (Windows could not delete it while the server runs; bug-005).
 try { process.chdir(os.homedir()); } catch { /* stay */ }
 const fs = require('fs');
+const path = require('path');
 const { BOARD_DIR, PORT, paths } = require('./core/paths');
 const { readJson, writeJson } = require('./core/fsx');
 const { processTableAsync } = require('./proc/table');
@@ -40,6 +41,7 @@ const config = require('./core/config');
 const lifecycle = require('./app/lifecycle');
 const { createRouter } = require('./http/router');
 const migrate = require('./store/migrate');
+const { pluginVersion } = require('./store/meta');
 const retention = require('./store/retention');
 const routes = require('./http/routes');
 
@@ -127,7 +129,12 @@ server.on('error', (err) => {
 try { for (const to of migrate.run()) console.log(`ddashboard: board migrated to schema ${to}`); } catch (err) { console.log(`ddashboard: migration failed: ${err.message}`); }
 liveness(null); // before the first request: a session that died while no server ran shows ended at once
 server.listen(PORT, '127.0.0.1', () => {
-  writeJson(paths.serverPid, { pid: process.pid, port: PORT, started: new Date().toISOString() });
+  // started, name and uptime let app/server-control tell this process from a later one that reuses its pid (after a
+  // reboot); version lets a newer plugin replace a server that still serves the old plugin's files.
+  writeJson(paths.serverPid, {
+    pid: process.pid, port: PORT, started: new Date().toISOString(), version: pluginVersion(),
+    name: path.basename(process.execPath), uptime: os.uptime(),
+  });
   console.log(`ddashboard: http://127.0.0.1:${PORT}  (board: ${BOARD_DIR})`);
   sweep();
   setInterval(sweep, SWEEP_MS).unref();

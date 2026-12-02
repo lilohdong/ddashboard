@@ -110,7 +110,7 @@ const onPrompt = collect(async (input, write) => {
 
   if (m && /^\s*off\b/i.test(m[1])) {
     const left = setProject(cwd, false);
-    const msg = left ? '' : ` ${control.stop()}`;
+    const msg = left ? '' : ` ${await control.stop()}`;
     write(`[ddashboard] Disconnected this project from the dashboard.${msg}`);
     return;
   }
