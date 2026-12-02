@@ -5,9 +5,10 @@
 const path = require('path');
 const { execFileSync, execFile } = require('child_process');
 
-function alive(pid) {
-  if (!pid) return false;
-  try { process.kill(pid, 0); return true; } catch { return false; }
+// True when a process with this pid exists. EPERM means it exists but belongs to someone we may not signal.
+function alive(pid, kill = process.kill) {
+  if (!(Number(pid) > 0)) return false;
+  try { kill(Number(pid), 0); return true; } catch (err) { return err.code === 'EPERM'; }
 }
 
 const PS_LIST = '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.Name)`t$(if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() } else { 0 })`t$(($_.CommandLine -replace "[`r`n`t]", " "))" }';
