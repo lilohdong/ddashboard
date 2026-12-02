@@ -9,6 +9,7 @@ const team = require('../domain/team');
 const { RUNNER_VALUES, runnersOf, own, addTeamIn, removeTeamsIn } = team;
 const { worktreeRoot, teamDir, ensureLeadRules, ensureGroupDir, moveDir, prepareDocs } = require('./team-files');
 const { readSettings } = require('./settings');
+const runnerAuto = require('./runner-auto');
 
 // The file and git work of domain/team.js migrateProject (projects without teams; store/migrate.js runs it on read).
 const migrateIo = {
@@ -47,6 +48,14 @@ function setRunners(key, values = {}) {
   });
 }
 
+// A runner for people: 'auto' with what it resolves to here when that is known (cached; never asks Orca), e.g.
+// 'auto (orca)'.
+const runnerLabel = (runner, dir) => {
+  if (runner !== 'auto') return runner;
+  const now = runnerAuto.cached(dir);
+  return now ? `auto (${now})` : 'auto';
+};
+
 // Where a new team of the project keeps its files: the project's docs_location, else the dashboard setting, else local.
 const docsLocationOf = (p) => team.docsLocation(p?.docs_location || readSettings().docs_location);
 
@@ -64,7 +73,7 @@ function addTeam(key, name, lead) {
     const t = { worktree, docs_dir: r.docs_dir };
     prepareDocs(t);
     ensureLeadRules(t, r.team);
-    r.runner_member = runnersOf(projectsStore.get(key)).runner_member;
+    r.runner_member = runnerLabel(runnersOf(projectsStore.get(key)).runner_member, worktree);
   }
   return r;
 }
@@ -82,4 +91,4 @@ function setMode(key, mode, { lead, leadName, team } = {}) {
   return removeTeams(key, team ? [team] : []);
 }
 
-module.exports = { docsLocationOf, migrateProject, readProjects, updateProjects, setRunners, addTeam, removeTeams, setMode };
+module.exports = { runnerLabel, docsLocationOf, migrateProject, readProjects, updateProjects, setRunners, addTeam, removeTeams, setMode };
