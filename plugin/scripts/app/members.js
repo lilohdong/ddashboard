@@ -85,7 +85,7 @@ function spawnOptions(project, flags) {
 const tagValue = (v) => (/^[^\s\]"]+$/.test(v) ? v : `"${String(v).replace(/["\]]/g, '')}"`);
 
 // Runners: headless (claude -p in the background), orca (Orca terminal), window (new OS terminal window), and auto
-// (the first of orca, window, headless that can run here, resolved at spawn time).
+// (orca when Orca runs, else headless; resolved at spawn time).
 const RUNNERS = RUNNER_VALUES;
 
 // The project's runner for new leads ('lead') or members ('member'): projects.json spawn.runner_<kind>, default auto.
@@ -101,8 +101,8 @@ function runnerProblem(r) {
   return '';
 }
 
-// What auto means here now: orca if Orca runs, else window if a terminal window can open, else headless.
-const resolveAuto = () => (orca.available() ? 'orca' : terminal.available() ? 'window' : 'headless');
+// What auto means here now: orca if Orca runs, else headless (window is only ever an explicit runner).
+const resolveAuto = () => (orca.available() ? 'orca' : 'headless');
 
 // Where a new session runs. forced (a runner flag) must work here or it is refused; the configured runner
 // falls back to headless with a note. auto (forced or configured) never fails: it picks what runs here.

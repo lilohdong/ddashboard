@@ -1,8 +1,7 @@
-// What the runner 'auto' resolves to on this machine, cached for the dashboard ('orca' | 'window' | 'headless';
+// What the runner 'auto' resolves to on this machine, cached for the dashboard ('orca' | 'headless';
 // null until the first check). The server refreshes it on its liveness tick without blocking a request (orca status
 // runs async). Spawns do not use the cache: app/members.js pickRunner resolves auto again at spawn time.
 const orca = require('../runners/orca');
-const terminal = require('../runners/window');
 
 let cached = null;
 let busy = false;
@@ -13,7 +12,7 @@ function refresh(cb) {
   busy = true;
   orca.availableAsync((ok) => {
     busy = false;
-    cached = ok ? 'orca' : terminal.available() ? 'window' : 'headless';
+    cached = ok ? 'orca' : 'headless';
     if (cb) cb(cached);
   });
 }

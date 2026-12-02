@@ -9,7 +9,7 @@
 //                     token usage (usage_total for connected sessions, usage_today), context_warn, lead sessions' lead_baseline, lead_handoff_at,
 //                     context_window and baseline_big (start over half the window),
 //                     teams (mode and teams per project: lead, worktree, groups, runners), runner_auto (what auto
-//                     starts here: orca|window|headless, null until the first check). ?reports=1 also returns member
+//                     starts here: orca|headless, null until the first check). ?reports=1 also returns member
 //                     reports (via_lead cards).
 //   POST /api/mode    {project, mode: team, lead, team?} -> add a team led by that session (a name in use is refused)
 //                     {project, mode: solo, team?} -> remove that team (no team: every team); solo when none is left

@@ -871,7 +871,7 @@ test('M-1d: setRunners validates; /api/settings with a project saves runners, /a
     const tp = Object.values(st.teams).find((x) => x.key === KEY);
     assert.equal(tp.runner_member, 'orca');
     assert.equal(tp.runner_lead, 'auto');
-    assert.ok(['orca', 'window', 'headless', null].includes(st.runner_auto), String(st.runner_auto));
+    assert.ok(['orca', 'headless', null].includes(st.runner_auto), String(st.runner_auto));
   });
   assert.equal(project().spawn.runner_member, 'orca');
 });

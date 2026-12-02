@@ -67,6 +67,7 @@ fs.appendFileSync(process.env.FAKE_ORCA_LOG, JSON.stringify(a) + '\\n');
 const out = (o) => console.log(JSON.stringify(o));
 const cmd = a.slice(0, 2).join(' ');
 if (a[0] === 'status') out({ ok: true, result: { runtime: { reachable: process.env.FAKE_ORCA_UP === '1' } } });
+else if (cmd === 'terminal create' && process.env.FAKE_ORCA_FAIL === '1') { out({ ok: false, error: { message: 'no worktree' } }); process.exit(1); }
 else if (cmd === 'terminal create') out({ ok: true, result: { terminal: { handle: 'term_fake', paneKey: 'p' } } });
 else if (cmd === 'terminal show') out({ ok: true, result: { terminal: { handle: a[3], writable: process.env.FAKE_ORCA_WRITABLE === '1' } } });
 else if (cmd === 'terminal send') out({ ok: true, result: { send: { accepted: true } } });
@@ -179,7 +180,7 @@ test('runners: a forced runner that cannot run is refused; a configured one fall
   assert.equal(members.configuredRunner({ spawn: { runner_member: 'tmux' } }, 'member'), 'auto');
 });
 
-test('auto: unset or auto runners resolve at spawn time to orca, else window, else headless; never refused', () => {
+test('auto: unset or auto runners resolve at spawn time to orca, else headless (never window); never refused', () => {
   reset();
   assert.equal(members.configuredRunner({}, 'member'), 'auto');
   assert.equal(members.configuredRunner({ spawn: { runner_lead: 'auto' } }, 'lead'), 'auto');
@@ -188,37 +189,34 @@ test('auto: unset or auto runners resolve at spawn time to orca, else window, el
     assert.deepEqual(members.pickRunner(undefined, 'auto'), { how: 'headless', note: '' });
     assert.deepEqual(members.pickRunner('auto'), { how: 'headless', note: '' }); // forced auto is never refused
     assert.deepEqual(members.pickRunner(), { how: 'headless', note: '' }); // no configured runner = auto
-    fakeWindow();
-    assert.deepEqual(members.pickRunner(undefined, 'auto'), { how: 'window', note: '' });
+    fakeWindow(); // a terminal window could open: auto still does not use it
+    assert.deepEqual(members.pickRunner(undefined, 'auto'), { how: 'headless', note: '' });
+    assert.equal(members.pickRunner('window').how, 'window'); // window stays an explicit runner
     fakeOrca({ up: false });
-    assert.equal(members.pickRunner(undefined, 'auto').how, 'window'); // Orca installed but not running
+    assert.equal(members.pickRunner(undefined, 'auto').how, 'headless'); // Orca installed but not running
     fakeOrca({ up: true });
     assert.equal(members.pickRunner(undefined, 'auto').how, 'orca');
     assert.equal(members.resolveAuto(), 'orca');
   } finally { orcaOff(); windowOff(); }
 });
 
-test('auto: spawn with no runner set opens Orca when it runs; a window that fails to open falls back to headless', async () => {
+test('auto: spawn with no runner set opens Orca when it runs; an Orca terminal that fails to open falls back to headless', async () => {
   reset();
   try {
     fakeOrca();
     const o = members.spawnMember('L1', { role: 'fe', task: 'build' });
     assert.deepEqual([o.runner, o.terminal], ['orca', 'term_fake']);
     assert.equal(sessions()[o.sid].runner, 'orca');
-    orcaOff();
 
-    const bad = path.join(BOARD, 'bad-window.js');
-    fs.writeFileSync(bad, 'process.exit(3);\n');
-    process.env.DDASH_WINDOW = '';
-    process.env.DDASH_WINDOW_BIN = bad;
+    process.env.FAKE_ORCA_FAIL = '1';
     fakeClaude();
     const w = members.spawnMember('L1', { role: 'be', task: 'api', runner: 'auto' });
     assert.equal(w.runner, 'headless');
-    assert.match(w.note, /terminal window could not open a terminal .*started headless instead/i);
+    assert.match(w.note, /^Orca could not open a terminal .*started headless instead/);
     assert.deepEqual([sessions()[w.sid].runner, sessions()[w.sid].headless], ['headless', true]);
     const run = await waitFor(process.env.FAKE_OUT);
     assert.deepEqual(run.argv.slice(0, 3), ['-p', '--session-id', w.sid]);
-  } finally { orcaOff(); windowOff(); }
+  } finally { delete process.env.FAKE_ORCA_FAIL; orcaOff(); windowOff(); }
 });
 
 test('auto: the server cache (runner-auto) reports what auto starts here, without blocking', async () => {
@@ -227,9 +225,7 @@ test('auto: the server cache (runner-auto) reports what auto starts here, withou
     fakeOrca();
     assert.equal(await new Promise((r) => runnerAuto.refresh(r)), 'orca');
     assert.equal(runnerAuto.current(), 'orca');
-    orcaOff(); fakeWindow();
-    assert.equal(await new Promise((r) => runnerAuto.refresh(r)), 'window');
-    windowOff();
+    orcaOff(); fakeWindow(); // a window could open: auto is still headless
     assert.equal(await new Promise((r) => runnerAuto.refresh(r)), 'headless');
     assert.equal(runnerAuto.current(), 'headless');
   } finally { orcaOff(); windowOff(); }
