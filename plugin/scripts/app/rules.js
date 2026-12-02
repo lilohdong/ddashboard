@@ -29,7 +29,7 @@ function placeOf(s, p) {
   const role = teamRole(s, p);
   if (role === 'lead') {
     const { name, team } = teamOfLead(p, s.session_id);
-    const groups = Boolean(team.advanced) || Object.keys(team.groups || {}).length > 0;
+    const groups = Object.keys(team.groups || {}).length > 0;
     return { role, team: name, docs: team.worktree || team.docs_dir ? teamDir(team, name) : '', local: docsLocal(team), groups };
   }
   if (role === 'member') {
@@ -43,8 +43,12 @@ function placeOf(s, p) {
 // Instructions for a session's current place in its team.
 const rulesFor = (s, p) => rules.rulesFor(s.session_id, s, placeOf(s, p), rulesCtx());
 
-// The versions the rules are stamped with: the project's mode and the card language.
-const rulesVersions = (p) => ({ mode: p?.mode_ver, lang: readSettings().ver });
+// The versions the rules are stamped with: the project's mode (for a lead, plus its team's lead_ver, bumped by
+// changes only that lead's text shows, e.g. its first group) and the card language.
+const rulesVersions = (p, s) => ({
+  mode: (Number(p?.mode_ver) || 0) + (Number(teamOfLead(p, s?.session_id)?.team.lead_ver) || 0),
+  lang: readSettings().ver,
+});
 
 // Instructions for a registered session; marks them as given for the project's current mode.
 function injectRules(sid) {
@@ -53,7 +57,7 @@ function injectRules(sid) {
     const s = sessions[sid];
     if (!s) return rulesText(sid);
     const p = projects[s.project_key];
-    Object.assign(s, rules.stamp(rulesVersions(p)));
+    Object.assign(s, rules.stamp(rulesVersions(p, s)));
     return rulesFor(s, p);
   });
 }
@@ -62,7 +66,7 @@ function injectRules(sid) {
 // last given ('' otherwise). Works on the given objects; the caller saves the session.
 function rulesUpdate(s, p) {
   if (!s || !p) return '';
-  const v = rulesVersions(p);
+  const v = rulesVersions(p, s);
   const why = rules.needsUpdate(s, v);
   if (!why) return '';
   Object.assign(s, rules.stamp(v));
@@ -101,7 +105,7 @@ function memberStart(sid) {
       setGroupFields(s.project_key, [[t.name, s.group, { brief_warned: ctx.chars }]]);
     }
   }
-  const stamp = { ...rules.stamp(rulesVersions(p)), start_rules: true };
+  const stamp = { ...rules.stamp(rulesVersions(p, s)), start_rules: true };
   Object.assign(s, stamp);
   sessionsStore.patch(sid, stamp);
   return head + rulesFor(s, p);

@@ -1,4 +1,4 @@
-// Groups (team mode): docs/teams/<team>/<group>/ in the team lead's worktree holds a group's memory:
+// Groups (team mode): <team files>/<group>/ (the team's docs_dir, see app/team-files.js) holds a group's memory:
 // brief.md (injected into every new member before its task), handoff-NNN.md, notes/.
 // Groups belong to one team: two teams may use the same group name, and one team's upkeep never
 // touches another team's folders. Folder work is in app/team-files.js.
@@ -53,11 +53,11 @@ function createGroup(key, teamName, name) {
     if (!t) return TEAM_GONE(teamName);
     const again = sameName(t.groups, name);
     if (again) return { ok: false, error: `group ${again} exists in team ${teamName} (names ignore case)` };
-    // The lead's instructions show the group commands only once the team has a group: the first one bumps
-    // mode_ver so the lead gets them once.
-    const first = !Object.keys(t.groups).length && !t.advanced;
+    // The lead's instructions show the group commands only once the team has a group: the first one bumps the
+    // team's lead_ver (only this team's lead gets new instructions, once; see app/rules.js rulesVersions).
+    const first = !Object.keys(t.groups).length;
     t.groups[name] = { dir, created: new Date().toISOString(), ...GROUP_DEFAULTS };
-    if (first) projects[key].mode_ver = (Number(projects[key].mode_ver) || 0) + 1;
+    if (first) t.lead_ver = (Number(t.lead_ver) || 0) + 1;
     return { ok: true, dir };
   });
 }
@@ -88,7 +88,7 @@ function renameGroup(key, teamName, name, next) {
 
 const stamp = () => new Date().toISOString().slice(0, 10).replace(/-/g, '');
 
-// Remove a group: its members become unassigned; the folder moves to docs/teams/<team>/_archived/<name>-<date>/
+// Remove a group: its members become unassigned; the folder moves to <team files>/_archived/<name>-<date>/
 // (purge: deleted instead).
 function deleteGroup(key, teamName, name, { purge = false } = {}) {
   const { team, error } = teamFor(key, teamName);

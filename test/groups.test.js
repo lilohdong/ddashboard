@@ -449,19 +449,35 @@ test('0.4 team files: docs_location "repo" keeps docs/teams/<team>/; excludeLoca
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
 });
 
-test('0.4 first group bumps mode_ver once, so the lead gets the group commands', () => {
-  teamFixture();
+test('0.4 first group bumps only its team: that lead gets the group commands once, nobody else', () => {
+  twoTeams();
   const sessions = () => readJson(paths.sessions, {});
-  appRules.injectRules('L1');
+  for (const sid of ['L1', 'L2', 'M1', 'O1']) appRules.injectRules(sid);
   assert.doesNotMatch(appRules.rulesFor(sessions().L1, project()), /- Groups/);
   const v = project().mode_ver;
   assert.equal(team.main(['L1', 'group', 'create', 'front']).code, 0);
-  assert.equal(project().mode_ver, v + 1);
+  assert.equal(project().mode_ver, v); // project-wide version unchanged
+  assert.equal(teamConf('Alpha').lead_ver, 1);
   const update = appRules.pendingRules('L1');
   assert.match(update, /- Groups \(shared memory in .*docs\/teams\/Alpha\/<g>\//);
   assert.equal(appRules.pendingRules('L1'), '');
+  for (const sid of ['L2', 'M1', 'O1']) assert.equal(appRules.pendingRules(sid), '', sid);
   assert.equal(team.main(['L1', 'group', 'create', 'back']).code, 0);
-  assert.equal(project().mode_ver, v + 1);
+  assert.equal(teamConf('Alpha').lead_ver, 1);
+  assert.equal(appRules.pendingRules('L1'), '');
+  // A later project-wide change still reaches the lead once.
+  assert.equal(appTeams.removeTeams(KEY, ['Beta']).ok, true);
+  assert.match(appRules.pendingRules('L1'), /team setup changed/);
+  assert.equal(appRules.pendingRules('L1'), '');
+});
+
+test('0.4 team-add output: auto shows what it resolves to when cached, else plain auto', () => {
+  assert.equal(appTeams.runnerLabel('headless', CWD), 'headless');
+  // Orca is off in tests (DDASH_ORCA=0): auto is headless without asking.
+  assert.equal(appTeams.runnerLabel('auto', CWD), 'auto (headless)');
+  // Orca on but nothing cached yet: plain auto (the hook never asks Orca).
+  process.env.DDASH_ORCA = '1';
+  try { assert.equal(appTeams.runnerLabel('auto', CWD), 'auto'); } finally { process.env.DDASH_ORCA = '0'; }
 });
 
 test('0.4 "/ddashboard:dashboard team": bare team is team1; the output names the team, the runner and the files', () => {
@@ -471,7 +487,8 @@ test('0.4 "/ddashboard:dashboard team": bare team is team1; the output names the
   writeJson(paths.projects, all);
   const out = runHook('prompt-submit.js', { session_id: 'O1', cwd: CWD, prompt: '/ddashboard:dashboard team' });
   assert.match(out, /Team "team1" was added to this project/);
-  assert.match(out, /Members start with the headless runner \(change it on the dashboard/);
+  // Unset runner = auto; Orca is off in tests (DDASH_ORCA=0), so it is known to resolve to headless.
+  assert.match(out, /Members start with the auto \(headless\) runner \(change it on the dashboard/);
   assert.match(out, /Team files: .*\.ddashboard\/teams\/team1\/ \(local, not tracked by git\)/);
   assert.ok(project().teams.team1);
 });

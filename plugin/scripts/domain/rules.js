@@ -35,7 +35,7 @@ function soloText(sid, c) {
 }
 
 // t = { docs: the team's files folder, local: not tracked by git, groups: show the group commands (the team has a
-// group, or team.advanced) }. Without t: the legacy docs/teams/<name>/ folder, groups shown.
+// group) }. Without t: the legacy docs/teams/<name>/ folder, groups shown.
 function leadText(sid, name, c, t = {}) {
   const team = name || 'lead';
   const docs = t.docs || `docs/teams/${team}`;

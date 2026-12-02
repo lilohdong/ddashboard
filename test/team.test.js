@@ -199,8 +199,6 @@ test('rules: solo text unchanged, team texts per role, re-injected once on mode 
   assert.doesNotMatch(appRules.rulesFor(sessions.L1, p), /- Groups|--group/);
   const withGroup = { ...p, teams: { Alpha: { ...p.teams.Alpha, groups: { front: { dir: 'x' } } } } };
   assert.match(appRules.rulesFor(sessions.L1, withGroup), /docs\/teams\/Alpha\/<g>\//);
-  const advanced = { ...p, teams: { Alpha: { ...p.teams.Alpha, advanced: true } } };
-  assert.match(appRules.rulesFor(sessions.L1, advanced), /- Groups \(shared memory/);
   assert.match(appRules.rulesFor(sessions.L1, p), /bin\/team\.js" L1/);
   assert.match(appRules.rulesFor(sessions.M1, p), /Role: frontend/);
   assert.match(appRules.rulesFor(sessions.M1, p), /Don't start a wait command/);
