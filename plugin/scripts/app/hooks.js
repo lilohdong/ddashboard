@@ -285,7 +285,7 @@ const onStop = collect(async (input, write) => {
     sessions[sid].last_title = card.title;
   }
 
-  // Group folder upkeep: keep the newest handoffs, drop old notes (only inside its own team's docs/teams/<team>/<group>/).
+  // Group folder upkeep: keep the newest handoffs, drop old notes (only inside its own team's <team files>/<group>/).
   const group = sessions[sid].group && own(teamOfSession(sessions[sid], projects[sessions[sid].project_key])?.team.groups, sessions[sid].group);
   if (group) try { pruneGroup(group); } catch { /* best effort */ }
   // Brief staleness (lead and members only): the lead is told once when a brief falls behind HEAD.
