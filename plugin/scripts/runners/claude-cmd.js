@@ -58,6 +58,7 @@ function claudeEnv() {
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
+  delete env.DDASH_OFF; // a session the dashboard starts is always on it
   return env;
 }
 

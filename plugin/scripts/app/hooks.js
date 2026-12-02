@@ -50,10 +50,8 @@ const collect = (fn) => async (input = {}) => {
 // prompt carries the member tag. A member started by team.js spawn is known already (pre-registered
 // under its --session-id), so it gets its group brief and instructions here: SessionStart output lands
 // before the first prompt, UserPromptSubmit output after it. Every registered session records its Claude pid.
-// DDASH_OFF=1: nothing. A non-interactive run (claude -p) that is not registered yet: nothing.
-// /clear (source clear) in a lead's or member's Claude process: the new id takes the old one's place (app/join.js).
+// Unregistered sessions: DDASH_OFF=1 or claude -p get nothing; /clear re-binds a lead or member (app/join.js atStart).
 const onSessionStart = collect(async (input, write) => {
-  if (join.optedOut()) return;
   const cwd = input.cwd || process.cwd();
   if (!serverPid() || !projectActive(cwd)) return;
   const sid = safeId(input.session_id);
@@ -61,14 +59,8 @@ const onSessionStart = collect(async (input, write) => {
   const project = readProjects()[projectKey(cwd)];
   const known = readJson(paths.sessions, {})[sid];
   if (known?.replaced_by) return void write(replacedText(known));
-  if (input.source === 'clear' && !known) {
-    const r = join.rebindCleared(sid, projectKey(cwd), join.hookClaudePid());
-    if (r) {
-      registerSession(sid, cwd);
-      return void write(join.clearedText(r) + injectRules(sid));
-    }
-  }
-  if (!known && join.nonInteractive()) return;
+  const gate = join.atStart(sid, cwd, input.source, known);
+  if (gate !== null) return void write(gate);
   if (project?.mode === 'team' && (!known || (known.pending && known.kind !== 'member'))) return;
   registerSession(sid, cwd);
   recordClaudePid(sid); // every kind of session: its death is detected by this pid (bug-005)
@@ -88,9 +80,7 @@ const onSessionStart = collect(async (input, write) => {
 // - Connected sessions are marked "working". Anything else prints nothing (zero tokens).
 // Record the session's Claude pid; when none is found, remember that (claude_pid 0) so later prompts don't search again.
 // Only the namespaced command: a bare "/dashboard ..." may belong to another plugin.
-// "... join <team> [role]": this session becomes a member of that team (app/join.js). A project whose only team has
-// adopt: "auto" takes new untagged sessions as members. DDASH_OFF=1: nothing (the command says so); a
-// non-interactive run (claude -p) is not registered by its first prompt (tags and the command still work).
+// "... join <team> [role]", adopt "auto", DDASH_OFF and claude -p: app/join.js.
 const ACTIVATE = /^\s*\/ddashboard:dashboard\b(.*)$/i;
 
 function handoffNote(tag, res) {
@@ -115,13 +105,12 @@ const onPrompt = collect(async (input, write) => {
   const sid = safeId(input.session_id);
   const prompt = String(input.prompt || '');
   const m = prompt.match(ACTIVATE);
-  if (join.optedOut()) {
-    if (m) write('[ddashboard] DDASH_OFF=1 is set for this session, so it stays off the dashboard. Start claude without it to connect.');
-    return;
-  }
+  const tag = parseTag(prompt);
 
   // A lead replaced by a handoff does no more work (fallback when its process could not be stopped).
   const me = readJson(paths.sessions, {})[sid];
+  const gate = join.atPrompt(me, m, tag); // DDASH_OFF: unregistered, untagged sessions stay off
+  if (gate !== null) return void write(gate);
   if (me?.replaced_by) {
     write(JSON.stringify({ decision: 'block', reason: replacedText(me) }));
     return;
@@ -162,16 +151,12 @@ Members start with the ${r.runner_member} runner (change it on the dashboard: se
           : `Team "${own.name}" was removed; no team is left, so the project is solo: every connected session posts its own cards.\n`;
       } else note = 'This session leads no team, so nothing changed. Remove other teams from the dashboard.\n';
     } else if (joining) {
-      const r = join.joinTeam(sid, key, joining[1].replace(/^["']|["']$/g, ''), joining[2]);
-      note = !r.ok ? `Not joined: ${r.error}.\n`
-        : r.already ? `This session is already a member of team "${r.team}".\n`
-        : `This session joined team "${r.team}" as ${r.role}; its cards now go to the team's lead.\n`;
+      note = join.joinNote(join.joinTeam(sid, key, joining[1].replace(/^["']|["']$/g, ''), joining[2]));
     }
     write(`${started}\n${note}${injectRules(sid)}`);
     return;
   }
 
-  const tag = parseTag(prompt);
   if (tag && serverPid() && projectActive(cwd)) {
     registerSession(sid, cwd);
     if (tag.type === 'member') {
@@ -187,11 +172,10 @@ Members start with the ${r.runner_member} runner (change it on the dashboard: se
     return;
   }
 
-  if (!isRegistered(sid) && !join.nonInteractive() && serverPid() && projectActive(cwd)) {
+  if (!isRegistered(sid) && join.mayRegister() && serverPid() && projectActive(cwd)) {
     registerSession(sid, cwd);
     recordPidOnce(sid);
-    const p = readProjects()[projectKey(cwd)];
-    if (p?.mode === 'team') join.autoJoin(sid, p);
+    join.autoJoin(sid, readProjects()[projectKey(cwd)]);
     write(injectRules(sid));
   } else if (me) {
     if (me.claude_pid === undefined && !me.headless) recordPidOnce(sid); // registered before pids were recorded

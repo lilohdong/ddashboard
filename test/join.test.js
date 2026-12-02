@@ -156,15 +156,25 @@ test('adopt auto: ignored when the project has more than one team', async () => 
 
 // --- (d) opt-out and non-interactive runs ---
 
-test('DDASH_OFF=1: no rules, not registered (SessionStart, first prompt, tag); the command says why', async () => {
+test('DDASH_OFF=1: no rules, not registered (SessionStart, first prompt); the command says why', async () => {
   reset({ teams: {}, env: { DDASH_OFF: '1' } });
   assert.equal((await hooks.onSessionStart({ session_id: 'X1', cwd: CWD, source: 'startup' })).stdout, '');
   assert.equal((await hooks.onPrompt({ session_id: 'X1', cwd: CWD, prompt: 'hi' })).stdout, '');
-  assert.equal((await hooks.onPrompt({ session_id: 'X1', cwd: CWD, prompt: '[ddash role=a lead=L1] go' })).stdout, '');
   assert.match((await hooks.onPrompt({ session_id: 'X1', cwd: CWD, prompt: '/ddashboard:dashboard' })).stdout, /DDASH_OFF=1 is set/);
   assert.equal(sessions.get('X1'), undefined);
   process.env.DDASH_OFF = '0'; // 0 is off
   assert.match((await hooks.onSessionStart({ session_id: 'X1', cwd: CWD, source: 'startup' })).stdout, /Session ID: X1/);
+});
+
+test('DDASH_OFF=1 never strands a registered or tagged session; sessions the dashboard starts drop it', async () => {
+  reset({ sessions: { L1: session('L1', { kind: 'lead' }), M1: session('M1', { kind: 'member', role: 'dev', lead: 'L1', pending: true, state: 'working' }) }, env: { DDASH_OFF: '1' } });
+  assert.match((await hooks.onSessionStart({ session_id: 'M1', cwd: CWD, source: 'startup' })).stdout, /You are a team member\. Role: dev/);
+  sessions.update((m) => { m.L1.rules_ver = 0; }); // a registered lead still gets its rule updates
+  assert.match((await hooks.onPrompt({ session_id: 'L1', cwd: CWD, prompt: 'go on' })).stdout, /you are the lead of team "Alpha"/);
+  await hooks.onPrompt({ session_id: 'T1', cwd: CWD, prompt: '[ddash role=qa lead=L1] go' });
+  assert.equal(sessions.get('T1').kind, 'member');
+  const { claudeEnv } = require('../plugin/scripts/runners/claude-cmd');
+  assert.equal(claudeEnv().DDASH_OFF, undefined);
 });
 
 test('claude -p (CLAUDE_CODE_ENTRYPOINT=sdk-cli): not registered by itself; spawned members and tags still work', async () => {
@@ -238,6 +248,28 @@ test('/clear: another pid, a solo or outside session, or a handoff-replaced lead
   reset({ teams: {}, sessions: { S1: session('S1', { claude_pid: 9 }) }, env: { CLAUDE_PID: '9' } });
   assert.match((await hooks.onSessionStart({ session_id: 'C4', cwd: CWD, source: 'clear' })).stdout, /Session ID: C4/);
   assert.equal(sessions.get('C4').cleared_from, undefined);
+});
+
+test('/clear: a record already re-bound (cleared_to) or ended over a minute ago is not taken again', async () => {
+  const long = new Date(Date.now() - join.CLEAR_WINDOW_MS - 1000).toISOString();
+  reset({
+    sessions: {
+      L1: session('L1', { kind: 'lead' }),
+      M1: session('M1', { kind: 'member', role: 'dev', lead: 'L1', claude_pid: process.pid, state: 'ended', ended: long, end_reason: 'exit' }),
+      M2: session('M2', { kind: 'member', role: 'qa', lead: 'L1', claude_pid: process.pid, state: 'ended', ended: NOW(), end_reason: 'exit', cleared_to: 'M3' }),
+    },
+    env: { CLAUDE_PID: String(process.pid) },
+  });
+  assert.equal(join.rebindCleared('M9', KEY, process.pid), null);
+  assert.equal(sessions.get('M9'), undefined);
+});
+
+test('join: a member of another team moves; both leads get a report', async () => {
+  reset({ teams: { Alpha: 'L1', Beta: 'lead-2' }, sessions: { L1: session('L1', { kind: 'lead' }), 'lead-2': session('lead-2', { kind: 'lead' }), M1: session('M1', { kind: 'member', role: 'dev', lead: 'L1' }) } });
+  assert.match((await hooks.onPrompt({ session_id: 'M1', cwd: CWD, prompt: '/ddashboard:dashboard join Beta' })).stdout, /joined team "Beta"/);
+  assert.equal(sessions.get('M1').lead, 'lead-2');
+  assert.match(inbox('L1')[0].title, /left your team for team Beta/);
+  assert.match(inbox('lead-2')[0].title, /joined team Beta/);
 });
 
 test('hookClaudePid reads CLAUDE_PID; nonInteractive only for sdk-* entrypoints', () => {
