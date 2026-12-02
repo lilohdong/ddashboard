@@ -22,7 +22,7 @@ Status: approved 2026-11-27; revised 2026-12-02 after the audit (master: "go wit
 ## Guardrails for #7/#8
 One replyTo use case; server-side needs; generic `needs` record; Claude flags stay in runners/claude-cmd.js and spawn.
 
-## Workstreams (merge order: hotfix 0.3.3 -> W2 -> W1 -> W0 -> W3 -> W4 -> README; W0 is spawned when a slot frees)
+## Workstreams (merge order, approved 2026-12-02: hotfix 0.3.3 -> W2 -> W1 -> W0 -> W3 -> v0.5 reply-to-ended-session (#7, extends W3 replyTo) -> split app/members.js (400-line rule for app/ and domain/; i18n exempt) -> W4 (reduced, may be parked) -> README + GIF; W0 is spawned when a slot frees)
 - W0 join + opt-out + /clear (0)
 - W1 team start + files (1 naming, 2 rules, 4)
 - W2 runners + permissions (1 auto, 5)
