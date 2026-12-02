@@ -48,6 +48,10 @@ Fixed rules for every lead of this team. Handoff docs hold only the current stat
 
 - Claude in Chrome blocks reddit.com (safety restriction): the master posts on Reddit. GeekNews posting needs an account older than a week.
 
+## Permission limits
+
+- The auto-mode classifier blocks two things: restarting the live server on 7357, and force-pushes (including instructions to a member that contain one). A dashboard approval doesn't count as approval here. Ask the master to run the command with `! <cmd>` in the lead terminal. When a member's branch needs a rebase, have it push to a new branch name instead of force-pushing.
+
 ## Members and terminals
 
 - Spawn members with `--orca` so the master can watch them in Orca (the runner setting defaults to headless; don't pass `--headless`).
