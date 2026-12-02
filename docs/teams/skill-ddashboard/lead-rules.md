@@ -9,6 +9,12 @@ Fixed rules for every lead of this team. Handoff docs hold only the current stat
 - New features: write the verdict and recommendation in the plan first, get approval, then implement.
 - Anything outward-facing (deploy, release, PR merge) needs the master's approval. The master tests before a deploy.
 
+## Product principles (master, 2026-12-02)
+
+- Stay a plugin and keep it light. Never ship an app, and push back on features that make it heavier.
+- Position it tool-agnostic. The tagline is "One plugin. Every Claude Code session, one inbox." Never pitch against Orca or another ADE.
+- Freeze orchestration and invest in the observe/reply core. Don't adapt to chat-style hosts such as the Orca bot. Instead, the README tells users to run solo mode there and team mode in a terminal.
+
 ## Wait command
 
 - Always start the wait command with Bash `run_in_background`. When it exits, read its output and restart it in the same response (parallel calls).

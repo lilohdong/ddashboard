@@ -9,7 +9,7 @@ Status: approved 2026-11-27; revised 2026-12-02 after the audit (master: "go wit
 4. Repo-clean default: team `docs_dir`; default `<worktree>/.ddashboard/teams/<team>/` + `.ddashboard/` in `<git-common-dir>/info/exclude`; opt-in `docs_location: "repo"` = docs/teams. Legacy teams keep docs/teams. First output names the folder. Not ~/.ddashboard (permission prompts, --add-dir).
 5. Narrow default allow list: `Bash(node "<board>/bin/wait.js" *)`, `Bash(node "<board>/bin/team.js" *)` built in app/members.js. Projects with custom allowed_tools untouched.
 6. Settings panel (web/render-settings.mjs): runners, model, permission_mode, allowed_tools, docs_location, keep_handoffs/notes_days defaults, global recent_days. Precedence env > settings > default; no bypassPermissions from UI; settings saves don't bump settings.ver.
-7. README rework last: GIF on media branch, short solo section, team in 3 steps + one mermaid diagram; reference moves to docs/.
+7. README rework last (tagline A: "One plugin. Every Claude Code session, one inbox."; tool-agnostic; note: chat-style hosts like Orca bot -> solo mode, team mode needs a terminal): GIF on media branch, short solo section, team in 3 steps + one mermaid diagram; reference moves to docs/.
 
 0. (W0, NEW 2026-12-02) Join + opt-out: `T adopt <sid|prefix>` (lead), `/ddashboard:dashboard join <team>` (in the session), optional per-team `adopt: "auto"` (untagged sessions in the project join the only team); `DDASH_OFF=1` and non-interactive entrypoints (verify `CLAUDE_CODE_ENTRYPOINT`) get no rules; SessionStart `source=clear` re-binds the new id to the old record's role when the Claude pid matches. Optional setting: auto-connect all projects.
 
